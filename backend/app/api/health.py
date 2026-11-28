@@ -8,6 +8,11 @@ from app.providers.llm.groq import GroqProvider
 router = APIRouter(tags=["health"])
 
 
+def readiness(_request: Request, db: Session = Depends(get_db)) -> dict[str, str]:
+    db.execute(text("SELECT 1"))
+    return {"status": "ok"}
+
+
 @router.get("/health")
 def health(request: Request, db: Session = Depends(get_db)) -> dict[str, str]:
     db.execute(text("SELECT 1"))

@@ -1,6 +1,7 @@
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
+from app.models.application import ApplicationDraft
 from app.models.extraction import ConversationExtraction
 from app.models.message import ConversationMessage
 from app.schemas.conversation import ExtractedField, ProviderConversationResult
@@ -120,6 +121,92 @@ def test_conversation_context_is_limited_and_passed_to_provider(
         "role": "assistant",
         "content": "Please tell me more.",
     }
+
+
+def test_sensitive_saved_field_is_withheld_from_provider_context(
+    client: TestClient,
+    consented_session: str,
+) -> None:
+    sensitive_test_value = "Aadhaar 1234 5678 9012"
+    with client.app.state.session_factory() as db:
+        draft = db.scalar(
+            select(ApplicationDraft).where(
+                ApplicationDraft.session_id == consented_session
+            )
+        )
+        assert draft is not None
+        draft.application_data = {"address": sensitive_test_value}
+        db.commit()
+
+    provider = ScriptedProvider(
+        ProviderConversationResult(
+            assistant_response="What address should appear on the draft?"
+        )
+    )
+    client.app.state.conversation_provider = provider
+    response = client.post(
+        f"/api/sessions/{consented_session}/messages",
+        json={"content": "Please help me finish the application."},
+    )
+
+    assert response.status_code == 200
+    assert provider.calls[0]["application_data"]["address"] is None
+    assert "address" in provider.calls[0]["missing_fields"]
+    assert sensitive_test_value not in str(provider.calls[0])
+
+
+def test_sensitive_provider_extraction_is_redacted_before_return_and_audit(
+    client: TestClient,
+    consented_session: str,
+) -> None:
+    sensitive_test_value = "Aadhaar 1234 5678 9012"
+    client.app.state.conversation_provider = ScriptedProvider(
+        ProviderConversationResult(
+            assistant_response="I will ask for the correct information.",
+            extracted_fields=[
+                _field(
+                    "full_name",
+                    sensitive_test_value,
+                    "Aadhaar 1234 5678 9012",
+                )
+            ],
+        )
+    )
+
+    response = client.post(
+        f"/api/sessions/{consented_session}/messages",
+        json={"content": "Please continue with my draft."},
+    )
+
+    assert response.status_code == 200
+    assert sensitive_test_value not in response.text
+    assert response.json()["extracted_fields"][0]["value"] == "[redacted]"
+    with client.app.state.session_factory() as db:
+        records = db.scalars(select(ConversationExtraction)).all()
+        assert all(sensitive_test_value not in record.value for record in records)
+
+
+def test_provider_sensitive_request_is_replaced_with_safe_prompt(
+    client: TestClient,
+    consented_session: str,
+) -> None:
+    client.app.state.conversation_provider = ScriptedProvider(
+        ProviderConversationResult(
+            assistant_response="Please tell me your Aadhaar number.",
+            next_question="What is your PIN?",
+            next_question_field="full_name",
+        )
+    )
+
+    response = client.post(
+        f"/api/sessions/{consented_session}/messages",
+        json={"content": "Please continue with my draft."},
+    )
+
+    assert response.status_code == 200
+    assert "Please tell me your Aadhaar number" not in response.text
+    assert response.json()["assistant_response"].startswith("Please do not share")
+    assert response.json()["next_question"] == "What is your full name?"
 
 
 def test_invalid_extracted_value_is_not_saved_and_is_reported(

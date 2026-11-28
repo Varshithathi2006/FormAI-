@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, Request, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy.orm import Session
 
 from app.api.dependencies import get_db
@@ -13,7 +13,6 @@ from app.core.security import (
     rotate_csrf_token,
     set_session_cookies,
 )
-from app.models.session import ApplicationSession
 from app.schemas.session import (
     ConsentCreate,
     ConsentResponse,
@@ -32,6 +31,7 @@ from app.services.session_service import (
     reset_session,
     update_session,
 )
+from app.services.security_limits import client_ip_for_request, reserve_window_counter
 
 router = APIRouter(prefix="/sessions", tags=["sessions"])
 
@@ -73,6 +73,23 @@ def post_session(
     config: Settings = Depends(get_settings),
 ) -> SessionCreateResponse:
     require_csrf_token(http_request)
+    client_ip = client_ip_for_request(http_request, config)
+    allowed, retry_after = reserve_window_counter(
+        db,
+        scope="session_creation",
+        subject=client_ip,
+        limit=config.session_creation_rate_limit,
+        window_seconds=config.session_creation_rate_window_seconds,
+    )
+    if not allowed:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail={
+                "code": "session_creation_rate_limited",
+                "message": "Too many new sessions were started. Please wait and try again.",
+            },
+            headers={"Retry-After": str(retry_after)},
+        )
     session = create_session(db, request)
     csrf_token = http_request.headers["X-CSRF-Token"]
     session_token = create_session_credential(db, session.id, csrf_token)

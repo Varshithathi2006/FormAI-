@@ -7,7 +7,6 @@ from sqlalchemy.orm import Session
 
 from app.api.dependencies import get_db, get_provider
 from app.core.security import require_consent, require_session_access
-from app.models.session import ApplicationSession
 from app.models.message import ConversationMessage
 from app.providers.llm.base import LanguageModelProvider
 from app.providers.llm.groq import GroqProviderError
@@ -20,6 +19,11 @@ from app.schemas.conversation import (
 from app.services.application_service import get_session_or_404
 from app.services.conversation_service import process_message
 from app.services.privacy_service import redact_sensitive_content
+from app.services.security_limits import (
+    client_ip_for_request,
+    reserve_conversation_capacity,
+    reserve_window_counter,
+)
 
 router = APIRouter(
     prefix="/sessions/{session_id}/messages",
@@ -60,6 +64,48 @@ async def post_message(
 ) -> ConversationResult:
     session = get_session_or_404(db, session_id)
     require_consent(session.consent_status)
+    config = request_context.app.state.settings
+    client_ip = client_ip_for_request(request_context, config)
+    allowed, retry_after = reserve_window_counter(
+        db,
+        scope="conversation_ip",
+        subject=client_ip,
+        limit=config.conversation_ip_rate_limit,
+        window_seconds=config.conversation_rate_window_seconds,
+    )
+    if not allowed:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail={
+                "code": "conversation_ip_rate_limited",
+                "message": "Too many messages were sent. Please wait a moment and try again.",
+            },
+            headers={"Retry-After": str(retry_after)},
+        )
+    allowed, retry_after = reserve_window_counter(
+        db,
+        scope="conversation_session",
+        subject=session_id,
+        limit=config.conversation_session_rate_limit,
+        window_seconds=config.conversation_rate_window_seconds,
+    )
+    if not allowed:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail={
+                "code": "conversation_session_rate_limited",
+                "message": "This conversation is moving too quickly. Please wait before sending another message.",
+            },
+            headers={"Retry-After": str(retry_after)},
+        )
+    if not config.llm_enabled:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={
+                "code": "conversation_disabled",
+                "message": "Conversation assistance is temporarily turned off. Your message was not submitted.",
+            },
+        )
     if provider is None:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -68,15 +114,38 @@ async def post_message(
                 "message": "Conversation processing is not configured. Your message was not submitted.",
             },
         )
+    blocked_reason, retry_after = reserve_conversation_capacity(
+        db,
+        session_id=session.id,
+        session_turn_limit=config.session_max_conversation_turns,
+        global_call_limit=config.global_llm_call_limit,
+        global_period_seconds=config.global_llm_period_seconds,
+    )
+    if blocked_reason == "session_turn_quota":
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail={
+                "code": "session_turn_quota_exceeded",
+                "message": "This conversation has reached its message limit. Please start a new session to continue.",
+            },
+        )
+    if blocked_reason == "global_budget":
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail={
+                "code": "llm_usage_limit_reached",
+                "message": "Conversation assistance is temporarily at capacity. Please try again later.",
+            },
+            headers={"Retry-After": str(retry_after)},
+        )
     started_at = perf_counter()
     request_id = request_context.state.request_id
     try:
         result = await process_message(db, session, request, provider)
     except GroqProviderError as error:
         logger.warning(
-            "conversation_processing_failed request_id=%s session_id=%s provider=groq category=%s duration_ms=%.0f",
+            "conversation_processing_failed request_id=%s provider=groq category=%s duration_ms=%.0f",
             request_id,
-            session_id,
             error.code,
             (perf_counter() - started_at) * 1000,
         )
@@ -87,17 +156,15 @@ async def post_message(
     except HTTPException as error:
         detail = error.detail if isinstance(error.detail, dict) else {}
         logger.warning(
-            "conversation_processing_failed request_id=%s session_id=%s provider=active category=%s duration_ms=%.0f",
+            "conversation_processing_failed request_id=%s provider=active category=%s duration_ms=%.0f",
             request_id,
-            session_id,
             detail.get("code", "request_rejected"),
             (perf_counter() - started_at) * 1000,
         )
         raise
     logger.info(
-        "conversation_processing_completed request_id=%s session_id=%s provider=active stage=%s duration_ms=%.0f",
+        "conversation_processing_completed request_id=%s provider=active stage=%s duration_ms=%.0f",
         request_id,
-        session_id,
         result.conversation_stage,
         (perf_counter() - started_at) * 1000,
     )

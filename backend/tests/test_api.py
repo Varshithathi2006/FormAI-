@@ -264,6 +264,27 @@ def test_invalid_application_and_request_data_are_reported(
     assert bad_date.status_code == 422
 
 
+def test_sensitive_identity_information_is_rejected_from_application_fields(
+    client: TestClient,
+    consented_session: str,
+) -> None:
+    sensitive_test_value = "Aadhaar 1234 5678 9012"
+    response = client.patch(
+        f"/api/sessions/{consented_session}/application",
+        json={"data": {"address": sensitive_test_value}},
+    )
+
+    assert response.status_code == 422
+    assert response.json()["detail"]["code"] == "sensitive_information_not_allowed"
+    assert response.json()["detail"]["fields"] == ["address"]
+    assert sensitive_test_value not in response.text
+    current = client.get(
+        f"/api/sessions/{consented_session}/application"
+    )
+    assert current.status_code == 200
+    assert current.json()["application_data"]["address"] is None
+
+
 def test_pdf_requires_approval_then_returns_downloadable_pdf(
     client: TestClient,
     consented_session: str,

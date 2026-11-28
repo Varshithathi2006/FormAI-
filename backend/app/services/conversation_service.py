@@ -37,6 +37,7 @@ from app.services.conversation_state import (
     transition_session,
 )
 from app.services.privacy_service import redact_sensitive_content
+from app.services.validation_service import MOBILE_NUMBER_PATTERN
 
 _CORRECTION_INTENT = re.compile(
     r"\b(actually|correction|correct that|change (?:my|the)|wrong|instead|remove|forget|"
@@ -167,6 +168,8 @@ def _state_for_application(
 
 
 def _validated_field_value(field: ExtractedField) -> tuple[object | None, str | None]:
+    if _has_disallowed_sensitive_value(field.field_name, field.value):
+        return None, "Do not include identity numbers or banking credentials."
     if field.field_name == "date_of_birth":
         normalized_evidence = "".join(
             str(unicodedata.digit(character))
@@ -192,6 +195,32 @@ def _validated_field_value(field: ExtractedField) -> tuple[object | None, str | 
         if not MOBILE_NUMBER_PATTERN.fullmatch(str(value)):
             return None, "Enter a valid 10-digit Indian mobile number."
     return value, None
+
+
+def _has_disallowed_sensitive_value(field_id: str, value: str) -> bool:
+    if (
+        field_id == "mobile_number"
+        and MOBILE_NUMBER_PATTERN.fullmatch(value) is not None
+    ):
+        return False
+    return redact_sensitive_content(value)[1]
+
+
+def _safe_application_context(
+    application_data: dict[str, Any],
+) -> tuple[dict[str, Any], set[str]]:
+    safe_data: dict[str, Any] = {}
+    withheld_fields: set[str] = set()
+    for field_id, value in application_data.items():
+        if (
+            isinstance(value, str)
+            and _has_disallowed_sensitive_value(field_id, value)
+        ):
+            safe_data[field_id] = None
+            withheld_fields.add(field_id)
+        else:
+            safe_data[field_id] = value
+    return safe_data, withheld_fields
 
 
 def _get_conversation_context(
@@ -249,11 +278,16 @@ async def process_message(
     ]
     safe_message, contains_sensitive_info = redact_sensitive_content(request.content)
     history = _get_conversation_context(db, session.id)
+    safe_application_data, withheld_fields = _safe_application_context(
+        draft.application_data or {}
+    )
     provider_result = await provider.process_message(
         message=safe_message,
         language=session.selected_language,
-        application_data=draft.application_data or {},
-        missing_fields=existing_application.missing_fields,
+        application_data=safe_application_data,
+        missing_fields=sorted(
+            set(existing_application.missing_fields) | withheld_fields
+        ),
         needs_confirmation=existing_needs_confirmation,
         conversation_history=history,
     )
@@ -272,10 +306,15 @@ async def process_message(
     assistant_response, assistant_has_sensitive_info = redact_sensitive_content(
         provider_result.assistant_response
     )
-    if contains_sensitive_info or assistant_has_sensitive_info:
+    privacy_warning = _LANGUAGE_PRIVACY_WARNINGS.get(
+        session.selected_language,
+        _LANGUAGE_PRIVACY_WARNINGS["en"],
+    )
+    if assistant_has_sensitive_info:
+        assistant_response = privacy_warning
+    elif contains_sensitive_info or withheld_fields:
         assistant_response = (
-            f"{assistant_response.rstrip()} "
-            f"{_LANGUAGE_PRIVACY_WARNINGS.get(session.selected_language, _LANGUAGE_PRIVACY_WARNINGS['en'])}"
+            f"{assistant_response.rstrip()} {privacy_warning}"
         )
 
     extraction_details: list[ExtractedField] = []
@@ -319,11 +358,18 @@ async def process_message(
             draft.confirmed_fields = [
                 value for value in (draft.confirmed_fields or []) if value != field_id
             ]
+            safe_previous_value, contains_sensitive_previous_value = (
+                redact_sensitive_content(str(previous_value))
+            )
             audit_records.append(
                 ConversationExtraction(
                     message_id="",
                     field_name=field_id,
-                    value=str(previous_value),
+                    value=(
+                        "[redacted]"
+                        if contains_sensitive_previous_value
+                        else safe_previous_value
+                    ),
                     confidence=1.0,
                     evidence="[removed at user's request]",
                     status="removed",
@@ -349,6 +395,23 @@ async def process_message(
                     },
                 )
             seen_fields.add(field_id)
+
+            if _has_disallowed_sensitive_value(field_id, extracted.value):
+                rejected_errors[field_id] = [
+                    "Do not include identity numbers or banking credentials."
+                ]
+                clarification_fields.add(field_id)
+                extraction_details.append(
+                    extracted.model_copy(
+                        update={
+                            "status": "needs_confirmation",
+                            "needs_clarification": True,
+                            "value": "[redacted]",
+                            "evidence": "[redacted]",
+                        }
+                    )
+                )
+                continue
 
             old_value = current_values.get(field_id)
             new_value = extracted.value.strip()
@@ -382,11 +445,23 @@ async def process_message(
             if error_message:
                 rejected_errors[field_id] = [error_message]
                 clarification_fields.add(field_id)
+                safe_value, contains_sensitive_value = redact_sensitive_content(extracted.value)
+                safe_evidence, contains_sensitive_evidence = redact_sensitive_content(extracted.evidence)
                 extraction_details.append(
                     extracted.model_copy(
                         update={
                             "status": "needs_confirmation",
                             "needs_clarification": True,
+                            "value": (
+                                "[redacted]"
+                                if contains_sensitive_value
+                                else safe_value
+                            ),
+                            "evidence": (
+                                "[redacted]"
+                                if contains_sensitive_evidence
+                                else safe_evidence
+                            ),
                         }
                     )
                 )
@@ -518,6 +593,11 @@ async def process_message(
         if priority_fields
         else None
     )
+    if next_question and redact_sensitive_content(next_question)[1]:
+        next_question = _localized_missing_question(
+            priority_fields[0],
+            session.selected_language,
+        )
     completion, required_completed, optional_completed = _completion_metrics(application)
 
     return ConversationResult(

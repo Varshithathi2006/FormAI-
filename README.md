@@ -10,6 +10,14 @@ correct the information before approving a local draft.
 > **Prototype notice:** FormAI does not open bank accounts, verify identity, or
 > submit applications to banks. Do not enter real customer, identity, or
 > banking information.
+>
+> **Public deployment notice:** FormAI remains a hackathon prototype and is
+> **not ready for public deployment**. The backend now has gateway-secret
+> authentication, bounded request bodies, persistent rate limits, per-session
+> turn quotas, and a global provider-call budget. The Cloudflare Pages gateway,
+> PostgreSQL migration, backup/retention operations, and provider cost controls
+> are not yet configured or verified. Do not expose the backend directly or
+> use real customer data.
 
 ## The problem
 
@@ -32,6 +40,8 @@ person review it before anything is finalized.
   high-contrast mode.
 - FastAPI backend with a provider interface and optional Groq configuration.
 - Per-session HttpOnly authentication cookie and CSRF validation.
+- Backend request-size, IP/session rate, session-turn, and global LLM-call
+  protections (see [deployment notes](docs/deployment.md)).
 
 The welcome-page conversation illustration is sample content. It is not a
 live AI response or extracted application data.
@@ -41,8 +51,8 @@ live AI response or extracted application data.
 1. **Choose and consent:** Start a session, choose a preferred language, and
    review the prototype's privacy notice.
 2. **Have a conversation:** Type a message or use browser speech recognition
-   where available. Speech is transcribed in the browser; the transcript is
-   editable and is sent only after the user chooses Send.
+   where available. The browser/platform speech service may process audio;
+   the transcript is editable and is sent only after the user chooses Send.
 3. **Review the draft:** The configured language-model provider can respond
    and extract structured fields. The user can edit or clear fields, review
    missing information, and explicitly approve the draft.
@@ -175,6 +185,13 @@ $env:PYTHONPATH = "backend"
   no automatic retention period is implemented.
 - Session-scoped API access uses a random HttpOnly cookie and CSRF checks. This
   is not named-user login or account-level identity.
+- Production API routes require a server-side gateway secret. The future
+  Cloudflare Pages Function must remove any client-supplied gateway header and
+  inject the secret from its own server-side configuration. The backend is not
+  safe to expose directly.
+- Rate/usage counts are stored in the application database. The global LLM
+  limit counts reserved calls, not tokens or dollars, and is not a hard
+  financial spending cap.
 - The Groq key is server-side only. Groq receives submitted conversation text
   and relevant draft context when configured.
 - FormAI does not upload or persist audio. Browser/platform speech services
@@ -195,17 +212,22 @@ Read [docs/privacy.md](docs/privacy.md) and
   support guarantee.
 - SQLite is for local/single-instance development. Persistent storage,
   migration tooling, backups, and multi-instance operation are not configured.
-- There is no named-user login, rate limiting, global request body-size limit,
-  or production operational monitoring.
+- There is no named-user login, automated session cleanup, or production
+  operational monitoring. SQLite remains the local development database and
+  does not support a multi-instance deployment.
+- The backend controls have not yet been verified behind Cloudflare. Do not
+  set the operator acknowledgement flag or expose a live provider publicly
+  until the gateway, limits, and emergency disable procedure are verified.
 - No bank integration or real application submission exists.
 - Deployment is not configured for a hosting provider.
 
 ## Future improvements
 
-- Add a reviewed database migration strategy and deployment-specific durable
-  persistence.
-- Evaluate authentication, abuse prevention, observability, and operational
-  safeguards before any broader deployment.
+- Add PostgreSQL, a reviewed migration strategy, durable persistence, backup,
+  restore, and retention procedures.
+- Implement the Cloudflare Pages gateway and verify edge and backend controls,
+  then evaluate authentication, observability, and operational safeguards
+  before any broader deployment.
 - Test browser speech behavior and language availability on target devices;
   evaluate optional speech providers only with an explicit privacy review.
 - Improve field guidance and language coverage with accessibility testing from

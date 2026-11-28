@@ -4,6 +4,7 @@ from app.models.consent import ConsentRecord
 from app.models.message import ConversationMessage
 from app.models.session import ApplicationSession
 from app.models.session_credential import SessionCredential
+from app.models.security_limits import LLMUsageCounter, RateLimitCounter, SessionTurnQuota
 
 __all__ = [
     "ApplicationDraft",
@@ -12,4 +13,7 @@ __all__ = [
     "ConversationExtraction",
     "ConversationMessage",
     "SessionCredential",
+    "LLMUsageCounter",
+    "RateLimitCounter",
+    "SessionTurnQuota",
 ]

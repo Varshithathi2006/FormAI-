@@ -3,6 +3,7 @@ import json
 
 import httpx
 import pytest
+from pydantic import ValidationError
 
 from app.core.config import Settings
 from app.providers.llm.groq import GroqProvider, GroqProviderError
@@ -22,6 +23,53 @@ def test_groq_defaults_are_configurable_and_api_key_is_secret() -> None:
     assert configured.has_llm_api_key
     assert "test-groq-key" not in repr(configured)
     assert isinstance(create_llm_provider(configured), GroqProvider)
+
+
+def test_production_requires_secure_session_cookies() -> None:
+    with pytest.raises(ValidationError, match="Production requires secure session cookies"):
+        Settings(_env_file=None, environment="production")
+
+    secure = Settings(
+        _env_file=None,
+        environment="production",
+        session_cookie_secure=True,
+        gateway_secret="test-gateway-secret-with-at-least-32-characters",
+    )
+    assert secure.session_cookie_secure
+
+
+def test_production_groq_requires_explicit_public_api_limits_acknowledgement() -> None:
+    with pytest.raises(
+        ValidationError,
+        match="Production Groq access requires verified public API abuse controls",
+    ):
+        Settings(
+            _env_file=None,
+            environment="production",
+            session_cookie_secure=True,
+            gateway_secret="test-gateway-secret-with-at-least-32-characters",
+            llm_api_key="test-groq-key",
+        )
+
+    restricted = Settings(
+        _env_file=None,
+        environment="production",
+        session_cookie_secure=True,
+        gateway_secret="test-gateway-secret-with-at-least-32-characters",
+        llm_provider="none",
+        llm_api_key="test-groq-key",
+    )
+    assert restricted.llm_provider == "none"
+
+    enabled_after_controls = Settings(
+        _env_file=None,
+        environment="production",
+        session_cookie_secure=True,
+        gateway_secret="test-gateway-secret-with-at-least-32-characters",
+        public_api_limits_configured=True,
+        llm_api_key="test-groq-key",
+    )
+    assert enabled_after_controls.public_api_limits_configured
 
 
 def test_groq_provider_sends_configured_model_and_parses_structured_output() -> None:

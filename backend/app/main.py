@@ -10,6 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.api import applications, conversations, documents, health, sessions
 from app.core.config import Settings, settings
 from app.core.logging import configure_logging
+from app.core.middleware import GatewaySecretMiddleware, RequestBodyLimitMiddleware
 from app.db.database import Base, create_database_engine, create_session_factory
 from app.models import (
     ApplicationDraft,
@@ -54,7 +55,11 @@ def create_app(
     application.state.session_factory = session_factory
     application.state.settings = app_config
     application.state.conversation_provider = (
-        conversation_provider or create_llm_provider(app_config)
+        conversation_provider
+        if conversation_provider is not None
+        else create_llm_provider(app_config)
+        if app_config.llm_enabled
+        else None
     )
 
     @application.middleware("http")
@@ -76,6 +81,21 @@ def create_app(
         allow_credentials=True,
         allow_methods=["GET", "POST", "PATCH", "OPTIONS"],
         allow_headers=["Content-Type", "X-CSRF-Token"],
+    )
+    application.add_middleware(
+        GatewaySecretMiddleware,
+        environment=app_config.environment,
+        expected_secret=app_config.gateway_secret.get_secret_value(),
+    )
+    application.add_middleware(
+        RequestBodyLimitMiddleware,
+        max_body_bytes=app_config.max_request_body_bytes,
+    )
+    application.add_api_route(
+        "/healthz",
+        health.readiness,
+        methods=["GET"],
+        include_in_schema=False,
     )
     application.include_router(health.router, prefix="/api")
     application.include_router(sessions.csrf_router, prefix="/api")

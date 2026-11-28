@@ -17,7 +17,11 @@ from app.services.conversation_state import (
     REVIEW_REQUIRED,
     transition_session,
 )
-from app.services.validation_service import validate_application
+from app.services.privacy_service import redact_sensitive_content
+from app.services.validation_service import (
+    MOBILE_NUMBER_PATTERN,
+    validate_application,
+)
 
 
 def get_session_or_404(db: Session, session_id: str) -> ApplicationSession:
@@ -98,6 +102,28 @@ def update_application(
                 ],
             },
         ) from error
+    sensitive_fields = [
+        field_id
+        for field_id, value in validated.model_dump(mode="json").items()
+        if isinstance(value, str)
+        and not (
+            field_id == "mobile_number"
+            and MOBILE_NUMBER_PATTERN.fullmatch(value)
+        )
+        and redact_sensitive_content(value)[1]
+    ]
+    if sensitive_fields:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail={
+                "code": "sensitive_information_not_allowed",
+                "message": (
+                    "Remove identity numbers and banking credentials from "
+                    "application fields before saving."
+                ),
+                "fields": sensitive_fields,
+            },
+        )
     draft.application_data = validated.model_dump(mode="json", exclude_none=True)
     if confirmed_fields is not None:
         unknown_confirmed = set(confirmed_fields) - APPLICATION_FIELD_IDS

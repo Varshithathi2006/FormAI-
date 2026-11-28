@@ -33,6 +33,13 @@ city, state, occupation, and account type. It deliberately excludes Aadhaar,
 PAN, bank credentials, passwords, PINs, and OTPs. The interface tells users not
 to provide these identifiers.
 
+The backend rejects detected prohibited identifiers or credential patterns in
+manual application-field updates. It redacts conversation text before storage
+and provider submission, validates provider-extracted values, and withholds
+detected sensitive legacy field values from provider context. Pattern matching
+cannot identify every possible secret or misspelling; users must not enter
+these values.
+
 The consent notice tells users that the application conversation accepts
 typed text and, when available, speech recognized by the browser's native Web
 Speech API. FormAI does not create,
