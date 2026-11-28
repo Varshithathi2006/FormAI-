@@ -1,0 +1,214 @@
+# FormAI
+
+### Walk In. Speak. Apply.
+
+FormAI is an accessibility-first prototype that helps people prepare a
+savings-account application draft through a guided conversation. People can
+type or, where the browser supports it, speak naturally; they can review and
+correct the information before approving a local draft.
+
+> **Prototype notice:** FormAI does not open bank accounts, verify identity, or
+> submit applications to banks. Do not enter real customer, identity, or
+> banking information.
+
+## The problem
+
+Banking forms can be difficult to navigate for older adults, first-time bank
+customers, people with limited literacy, and people who have visual or motor
+access needs. FormAI explores a simpler way to prepare an application draft:
+start with a conversation, make the captured information visible, and let the
+person review it before anything is finalized.
+
+## Features
+
+- Guided savings-account application conversation with persistent sessions.
+- Optional browser speech recognition with an editable transcript and typed
+  text fallback.
+- Live application summary with field status, editing, and clearing.
+- Consent and privacy notice before beginning the conversation.
+- Review, correction, and explicit draft confirmation before local PDF
+  generation.
+- Large, accessible controls, language preference, text-size controls, and
+  high-contrast mode.
+- FastAPI backend with a provider interface and optional Groq configuration.
+- Per-session HttpOnly authentication cookie and CSRF validation.
+
+The welcome-page conversation illustration is sample content. It is not a
+live AI response or extracted application data.
+
+## How FormAI works
+
+1. **Choose and consent:** Start a session, choose a preferred language, and
+   review the prototype's privacy notice.
+2. **Have a conversation:** Type a message or use browser speech recognition
+   where available. Speech is transcribed in the browser; the transcript is
+   editable and is sent only after the user chooses Send.
+3. **Review the draft:** The configured language-model provider can respond
+   and extract structured fields. The user can edit or clear fields, review
+   missing information, and explicitly approve the draft.
+4. **Create a local document:** After approval, FormAI can generate a PDF draft.
+   It is not transmitted to a bank.
+
+## Technology
+
+- **Frontend:** React, TypeScript, Vite, Tailwind CSS, React Router, Lucide,
+  Vitest, and Testing Library.
+- **Backend:** Python, FastAPI, Pydantic, SQLAlchemy, and SQLite for local
+  development.
+- **AI provider:** Provider-neutral interface with configurable Groq
+  integration using the OpenAI-compatible API.
+- **Speech:** Browser-native Web Speech API when available; no audio upload or
+  audio storage by FormAI.
+
+## Architecture overview
+
+```text
+React application
+  ├─ Accessible pages and shared experience/session state
+  ├─ Typed API services ───────────────┐
+  └─ Browser speech adapter            │
+                                       ▼
+                              FastAPI /api routes
+                                ├─ Session, consent, CSRF
+                                ├─ Conversation + provider interface → Groq (optional)
+                                ├─ Application schema and validation
+                                └─ Approved local PDF draft
+                                       │
+                                       ▼
+                              SQLAlchemy → SQLite
+```
+
+The frontend uses `VITE_API_BASE_URL` for the public API base URL; its default
+is `/api`, with Vite proxying local requests to the backend. The backend owns
+the Groq key and other server configuration. See
+[docs/architecture.md](docs/architecture.md) for request flow and data
+boundaries.
+
+## Requirements
+
+- Node.js 22 or newer and npm.
+- Python 3.11 or newer.
+
+## Installation and local setup
+
+Run these commands from the project root in PowerShell:
+
+```powershell
+npm ci
+Copy-Item .env.example .env
+Copy-Item backend\.env.example backend\.env
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r backend\requirements-dev.txt
+```
+
+The root `.env` is for frontend build-time settings. The backend reads
+`backend/.env`. Both actual environment files are ignored by Git; the committed
+examples contain no credentials.
+
+### Configure the optional Groq provider
+
+The backend defaults are:
+
+```text
+FORM_AI_LLM_PROVIDER=groq
+FORM_AI_LLM_MODEL=openai/gpt-oss-20b
+FORM_AI_LLM_BASE_URL=https://api.groq.com/openai/v1
+```
+
+Add a valid key only to `FORM_AI_LLM_API_KEY` in `backend/.env`. Never put it in
+frontend variables, source files, screenshots, logs, or commits. The provider
+is not live-verified until a valid key is configured; without it, conversation
+requests return an explicit error rather than a fabricated response.
+
+To explicitly test the real connection, run from the backend directory:
+
+```powershell
+..\.venv\Scripts\python.exe -m app.providers.llm.check_connection
+```
+
+This sends a minimal test prompt to Groq. It reports a sanitized result and
+does not print the key. Conversation text and relevant draft context are sent
+to Groq when the provider is enabled; use synthetic data only.
+
+## Run frontend and backend
+
+Open two terminals.
+
+Backend, in the first terminal:
+
+```powershell
+Set-Location backend
+..\.venv\Scripts\python.exe -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
+```
+
+Frontend, in the second terminal from the project root:
+
+```powershell
+npm run dev
+```
+
+Vite proxies `/api` requests to `http://127.0.0.1:8000`. The local SQLite
+database is created at `backend/formai.db` when the backend starts from its
+directory. Useful endpoints are `http://127.0.0.1:8000/api/health` and
+`http://127.0.0.1:8000/docs`.
+
+## Testing
+
+From the project root:
+
+```powershell
+npm test
+npm run build
+$env:PYTHONPATH = "backend"
+.\.venv\Scripts\python.exe -m pytest backend\tests -q
+```
+
+`backend/requirements-dev.txt` includes the backend test dependencies;
+`backend/requirements.txt` is for runtime installation.
+
+## Privacy and security
+
+- FormAI is a prototype, not a bank service. It does not verify identity or
+  submit applications.
+- The application draft is stored by the backend. Local SQLite data is not
+  encrypted by FormAI and remains until reset/withdrawal or manual deletion;
+  no automatic retention period is implemented.
+- Session-scoped API access uses a random HttpOnly cookie and CSRF checks. This
+  is not named-user login or account-level identity.
+- The Groq key is server-side only. Groq receives submitted conversation text
+  and relevant draft context when configured.
+- FormAI does not upload or persist audio. Browser/platform speech services
+  may process microphone audio under their own behavior and policies. Speech
+  availability and supported locales vary; typed input is always the fallback.
+- The draft schema excludes Aadhaar, PAN, passwords, PINs, OTPs, and bank
+  credentials. Do not provide these or real customer information.
+
+Read [docs/privacy.md](docs/privacy.md) and
+[docs/deployment.md](docs/deployment.md) before sharing or hosting the app.
+
+## Current limitations
+
+- Live Groq authentication and responses depend on a valid backend key and
+  have not been verified by this repository setup.
+- Browser speech recognition support and language coverage depend on the
+  browser, operating system, locale, and speech service; there is no universal
+  support guarantee.
+- SQLite is for local/single-instance development. Persistent storage,
+  migration tooling, backups, and multi-instance operation are not configured.
+- There is no named-user login, rate limiting, global request body-size limit,
+  or production operational monitoring.
+- No bank integration or real application submission exists.
+- Deployment is not configured for a hosting provider.
+
+## Future improvements
+
+- Add a reviewed database migration strategy and deployment-specific durable
+  persistence.
+- Evaluate authentication, abuse prevention, observability, and operational
+  safeguards before any broader deployment.
+- Test browser speech behavior and language availability on target devices;
+  evaluate optional speech providers only with an explicit privacy review.
+- Improve field guidance and language coverage with accessibility testing from
+  intended users.
+- Conduct an independent security and privacy assessment before handling
+  sensitive or real customer data.
