@@ -1,5 +1,6 @@
 import { Check } from 'lucide-react'
 import { languages } from '../../constants/languages'
+import { text } from '../../constants/copy'
 import { useExperience } from '../../context/ExperienceContext'
 
 export default function LanguageSelector() {
@@ -7,7 +8,7 @@ export default function LanguageSelector() {
 
   return (
     <fieldset className="language-picker">
-      <legend className="language-picker__legend">Choose your language</legend>
+      <legend className="language-picker__legend">{text(language, 'chooseLanguage')}</legend>
       <div className="language-picker__options">
         {languages.map((option) => {
           const isSelected = language === option.code
@@ -36,8 +37,7 @@ export default function LanguageSelector() {
         })}
       </div>
       <p className="language-picker__note">
-        Language choice is a prototype preference. The interface is currently
-        shown in English.
+        {text(language, 'languageNote')}
       </p>
     </fieldset>
   )

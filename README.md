@@ -29,6 +29,10 @@ person review it before anything is finalized.
 ## Features
 
 - Guided savings-account application conversation with persistent sessions.
+- A deterministic, keyless demo conversation for local and hackathon use; it
+  asks one question at a time and makes no claim to be AI.
+- English, Tamil, Hindi, Malayalam, and Telugu as the prioritized UI and
+  conversation languages. Browser speech-recognition availability varies.
 - Optional browser speech recognition with an editable transcript and typed
   text fallback.
 - Live application summary with field status, editing, and clearing.
@@ -52,9 +56,10 @@ live AI response or extracted application data.
 2. **Have a conversation:** Type a message or use browser speech recognition
    where available. The browser/platform speech service may process audio;
    the transcript is editable and is sent only after the user chooses Send.
-3. **Review the draft:** The configured language-model provider can respond
-   and extract structured fields. The user can edit or clear fields, review
-   missing information, and explicitly approve the draft.
+3. **Review the draft:** With no Groq key, a deterministic local provider guides
+   the user through the required fields. When configured, Groq can respond and
+   extract structured fields. The user can edit or clear fields, confirm
+   conversational read-backs, review missing information, and approve the draft.
 4. **Create a local document:** After approval, FormAI can generate a PDF draft.
    It is not transmitted to a bank.
 
@@ -100,6 +105,32 @@ boundaries.
 
 ## Installation and local setup
 
+### One-command Docker Compose setup
+
+Requirements: Docker Desktop with the Compose plugin. From a clean clone, run
+in PowerShell:
+
+```powershell
+Copy-Item .env.example .env
+docker compose up
+```
+
+Compose builds and starts PostgreSQL, the FastAPI backend, and the production
+Vite/Nginx frontend. Open <http://localhost:8080>. The app API is available at
+<http://localhost:8080/api/health>. Without a Groq key, the app uses the
+deterministic keyless demo. Only synthetic information should be used.
+
+To stop the app, press `Ctrl+C`, then run `docker compose down`. The local
+PostgreSQL volume is retained; `docker compose down -v` removes that data.
+Change `POSTGRES_PASSWORD` and `FORMAI_PORT` in `.env` only for local testing.
+Never use these local defaults for a public deployment.
+
+To enable Groq locally, put a valid `FORM_AI_LLM_API_KEY` in the untracked root
+`.env` file. The key is passed only to the backend container and is never part
+of the Vite build. Do not enter real customer information.
+
+### Manual development setup
+
 Run these commands from the project root in PowerShell:
 
 ```powershell
@@ -124,10 +155,12 @@ FORM_AI_LLM_MODEL=openai/gpt-oss-20b
 FORM_AI_LLM_BASE_URL=https://api.groq.com/openai/v1
 ```
 
-Add a valid key only to `FORM_AI_LLM_API_KEY` in `backend/.env`. Never put it in
-frontend variables, source files, screenshots, logs, or commits. The provider
-is not live-verified until a valid key is configured; without it, conversation
-requests return an explicit error rather than a fabricated response.
+Add a valid key only to `FORM_AI_LLM_API_KEY` in `backend/.env` (or the local
+root `.env` when using Compose). Never put it in frontend variables, source
+files, screenshots, logs, or commits. Without a key, the deterministic local
+provider collects supported values and asks for confirmation; it is not an AI
+model and does not provide general-purpose language understanding. Set
+`FORM_AI_LLM_PROVIDER=none` to explicitly disable conversation assistance.
 
 To explicitly test the real connection, run from the backend directory:
 

@@ -1,4 +1,4 @@
-export type LanguageCode = 'en' | 'hi' | 'mr' | 'ta' | 'te' | 'kn'
+export type LanguageCode = 'en' | 'ta' | 'hi' | 'ml' | 'te' | 'mr' | 'kn'
 
 export type LanguageOption = {
   code: LanguageCode

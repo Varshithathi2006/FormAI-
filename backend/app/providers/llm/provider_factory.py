@@ -1,5 +1,6 @@
 from app.core.config import Settings
 from app.providers.llm.base import LanguageModelProvider
+from app.providers.llm.demo import DemoConversationProvider
 from app.providers.llm.groq import GroqProvider
 
 
@@ -8,7 +9,7 @@ def create_llm_provider(settings: Settings) -> LanguageModelProvider | None:
         return None
     if settings.llm_provider == "groq":
         if not settings.has_llm_api_key:
-            return None
+            return DemoConversationProvider()
         return GroqProvider(settings)
     raise RuntimeError(
         f"LLM provider '{settings.llm_provider}' is not implemented yet. "

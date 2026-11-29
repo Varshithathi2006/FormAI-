@@ -63,6 +63,11 @@ export function ExperienceProvider({ children }: ExperienceProviderProps) {
   }, [textSize])
 
   useEffect(() => {
+    const selectedLanguage = languages.find((option) => option.code === language)
+    document.documentElement.lang = selectedLanguage?.locale ?? 'en-IN'
+  }, [language])
+
+  useEffect(() => {
     document.documentElement.dataset.highContrast = String(highContrast)
   }, [highContrast])
 

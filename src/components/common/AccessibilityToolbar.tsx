@@ -1,4 +1,5 @@
 import { Minus, Plus, Volume2, VolumeX } from 'lucide-react'
+import { text } from '../../constants/copy'
 import { useExperience } from '../../context/ExperienceContext'
 
 type AccessibilityToolbarProps = {
@@ -14,6 +15,7 @@ export default function AccessibilityToolbar({
 }: AccessibilityToolbarProps) {
   const {
     textSize,
+    language,
     increaseTextSize,
     decreaseTextSize,
     highContrast,
@@ -21,11 +23,11 @@ export default function AccessibilityToolbar({
   } = useExperience()
 
   return (
-    <section aria-label="Accessibility controls" className="accessibility-tools">
-      <div aria-label="Text size controls" className="accessibility-tools__size">
-        <span className="accessibility-tools__label">Text size</span>
+    <section aria-label={text(language, 'accessibilityControls')} className="accessibility-tools">
+      <div aria-label={text(language, 'textSize')} className="accessibility-tools__size">
+        <span className="accessibility-tools__label">{text(language, 'textSize')}</span>
         <button
-          aria-label="Decrease text size"
+          aria-label={text(language, 'decreaseText')}
           className="tool-button tool-button--compact"
           disabled={textSize <= 16}
           onClick={decreaseTextSize}
@@ -37,7 +39,7 @@ export default function AccessibilityToolbar({
           {textSize}px
         </span>
         <button
-          aria-label="Increase text size"
+          aria-label={text(language, 'increaseText')}
           className="tool-button tool-button--compact"
           disabled={textSize >= 24}
           onClick={increaseTextSize}
@@ -53,7 +55,7 @@ export default function AccessibilityToolbar({
         type="button"
       >
         <span aria-hidden="true" className="contrast-icon" />
-        High contrast
+        {text(language, 'highContrast')}
       </button>
       <button
         aria-pressed={isSpeaking}
@@ -66,7 +68,7 @@ export default function AccessibilityToolbar({
         ) : (
           <Volume2 aria-hidden="true" size={17} />
         )}
-        {isSpeaking ? 'Stop welcome audio' : 'Listen to welcome'}
+        {isSpeaking ? text(language, 'stopWelcome') : text(language, 'listenWelcome')}
       </button>
       <p aria-live="polite" className="accessibility-tools__message">
         {speechMessage}

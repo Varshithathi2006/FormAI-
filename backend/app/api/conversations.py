@@ -9,6 +9,7 @@ from app.api.dependencies import get_db, get_provider
 from app.core.security import require_consent, require_session_access
 from app.models.message import ConversationMessage
 from app.providers.llm.base import LanguageModelProvider
+from app.providers.llm.demo import DemoConversationProvider
 from app.providers.llm.groq import GroqProviderError
 from app.schemas.conversation import (
     ConversationHistory,
@@ -120,6 +121,7 @@ async def post_message(
         session_turn_limit=config.session_max_conversation_turns,
         global_call_limit=config.global_llm_call_limit,
         global_period_seconds=config.global_llm_period_seconds,
+        count_global_calls=not isinstance(provider, DemoConversationProvider),
     )
     if blocked_reason == "session_turn_quota":
         raise HTTPException(

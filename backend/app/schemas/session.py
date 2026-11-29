@@ -3,7 +3,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 
-LanguageCode = Literal["en", "hi", "mr", "ta", "te", "kn"]
+LanguageCode = Literal["en", "hi", "mr", "ta", "te", "kn", "ml"]
 
 
 class SessionCreate(BaseModel):

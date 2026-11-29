@@ -17,11 +17,10 @@ describe('LanguageSelector', () => {
 
     const options = [
       ['English', 'en'],
-      ['हिन्दी', 'hi'],
-      ['मराठी', 'mr'],
       ['தமிழ்', 'ta'],
+      ['हिन्दी', 'hi'],
+      ['മലയാളം', 'ml'],
       ['తెలుగు', 'te'],
-      ['ಕನ್ನಡ', 'kn'],
     ] as const
 
     const radios = Array.from(

@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { ExperienceProvider } from '../context/ExperienceContext'
 import ConsentPage from './ConsentPage'
 
 const mocks = vi.hoisted(() => ({
@@ -34,7 +35,11 @@ describe('ConsentPage', () => {
   })
 
   it('requires explicit consent before starting the backend session', async () => {
-    render(<ConsentPage />)
+    render(
+      <ExperienceProvider>
+        <ConsentPage />
+      </ExperienceProvider>,
+    )
 
     expect(
       screen.getByText(/browser or platform speech service may process microphone audio/i),

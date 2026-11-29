@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import { CheckCircle2, Download, RotateCcw } from 'lucide-react'
 import { Link, Navigate, useNavigate } from 'react-router-dom'
+import { text } from '../constants/copy'
+import { useExperience } from '../context/ExperienceContext'
 import { useSession } from '../context/SessionContext'
 import type { ApplicationDraft } from '../types/api'
 import { fetchApplication } from '../services/api/applicationService'
@@ -8,6 +10,7 @@ import { downloadApplicationPdf } from '../services/api/documentService'
 
 export default function CompletionPage() {
   const navigate = useNavigate()
+  const { language } = useExperience()
   const { session, isRestoring, reset } = useSession()
   const [application, setApplication] = useState<ApplicationDraft | null>(null)
   const [isLoading, setIsLoading] = useState(true)
@@ -46,13 +49,13 @@ export default function CompletionPage() {
   }, [session])
 
   if (isRestoring) {
-    return <p className="workflow-status">Restoring your saved session…</p>
+    return <p className="workflow-status">{text(language, 'restoringSession')}</p>
   }
   if (!session || session.consent_status !== 'granted') {
     return <Navigate to="/consent" replace />
   }
   if (isLoading) {
-    return <p className="workflow-status">Checking your approved draft…</p>
+    return <p className="workflow-status">{text(language, 'checkingDraft')}</p>
   }
   if (!application || application.approval_status !== 'approved') {
     return <Navigate to="/review" replace />
@@ -101,17 +104,16 @@ export default function CompletionPage() {
       <div aria-hidden="true" className="completion-mark">
         <CheckCircle2 size={32} strokeWidth={1.8} />
       </div>
-      <p className="eyebrow">Draft approved</p>
-      <h1 id="completion-title">Your draft is ready.</h1>
+      <p className="eyebrow">{text(language, 'draftApproved')}</p>
+      <h1 id="completion-title">{text(language, 'completionTitle')}</h1>
       <p className="workflow-page__intro">
-        Your approved draft is available as a PDF. It is not submitted to a
-        bank, and no account has been opened.
+        {text(language, 'completionIntro')}
       </p>
 
       <div className="completion-document">
         <div>
-          <strong>Savings account application draft</strong>
-          <span>Generated when you download · local prototype</span>
+          <strong>{text(language, 'generatedDraft')}</strong>
+          <span>{text(language, 'generatedNote')}</span>
         </div>
         <button
           className="welcome-primary-action"
@@ -120,7 +122,7 @@ export default function CompletionPage() {
           type="button"
         >
           <Download aria-hidden="true" size={19} />
-          {isDownloading ? 'Preparing PDF…' : 'Download draft PDF'}
+          {isDownloading ? text(language, 'preparingPdf') : text(language, 'downloadPdf')}
         </button>
       </div>
 
@@ -128,11 +130,11 @@ export default function CompletionPage() {
 
       <div className="workflow-actions">
         <Link className="workflow-secondary-link" to="/review">
-          Return to review
+          {text(language, 'returnReview')}
         </Link>
         <button className="text-action" onClick={deleteSession} type="button">
           <RotateCcw aria-hidden="true" size={15} />
-          Delete session and start over
+          {text(language, 'startOver')}
         </button>
       </div>
     </section>

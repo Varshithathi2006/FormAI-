@@ -79,8 +79,8 @@ def test_extracts_multiple_fields_and_never_derives_dob_from_age(
     assert result["application"]["application_data"]["date_of_birth"] is None
     assert result["completion_percentage"] == 38
     assert result["needs_confirmation"] == [
-        "city",
         "full_name",
+        "city",
         "occupation",
     ]
     assert result["needs_clarification"] == ["city"]
@@ -410,6 +410,28 @@ def test_unsupported_language_response_is_not_persisted(
     )
 
     assert response.status_code == 422
+    history = client.get(f"/api/sessions/{consented_session}/messages").json()
+    assert history["messages"] == []
+
+
+def test_non_demo_provider_cannot_confirm_user_fields(
+    client: TestClient,
+    consented_session: str,
+) -> None:
+    client.app.state.conversation_provider = ScriptedProvider(
+        ProviderConversationResult(
+            assistant_response="Confirmed.",
+            confirmed_fields=["full_name"],
+        )
+    )
+
+    response = client.post(
+        f"/api/sessions/{consented_session}/messages",
+        json={"content": "Please continue."},
+    )
+
+    assert response.status_code == 502
+    assert response.json()["detail"]["code"] == "provider_untrusted_confirmation"
     history = client.get(f"/api/sessions/{consented_session}/messages").json()
     assert history["messages"] == []
 

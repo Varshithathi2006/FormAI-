@@ -1,0 +1,62 @@
+services:
+  database:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: formai
+      POSTGRES_USER: formai
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-formai-local-dev-only}
+    volumes:
+      - formai-postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U formai -d formai"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    environment:
+      FORM_AI_ENVIRONMENT: development
+      FORM_AI_DATABASE_URL: postgresql+psycopg://formai:${POSTGRES_PASSWORD:-formai-local-dev-only}@database:5432/formai
+      FORM_AI_CORS_ORIGINS: http://localhost:8080,http://127.0.0.1:8080
+      FORM_AI_SESSION_COOKIE_SECURE: "false"
+      FORM_AI_SESSION_COOKIE_SAMESITE: lax
+      FORM_AI_GATEWAY_SECRET: ""
+      FORM_AI_LLM_PROVIDER: ${FORM_AI_LLM_PROVIDER:-groq}
+      FORM_AI_LLM_ENABLED: ${FORM_AI_LLM_ENABLED:-true}
+      FORM_AI_LLM_API_KEY: ${FORM_AI_LLM_API_KEY:-}
+    depends_on:
+      database:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=3).read()",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "${FORMAI_PORT:-8080}:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://127.0.0.1/"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+volumes:
+  formai-postgres:

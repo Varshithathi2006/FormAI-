@@ -42,19 +42,22 @@ from app.services.validation_service import MOBILE_NUMBER_PATTERN
 _CORRECTION_INTENT = re.compile(
     r"\b(actually|correction|correct that|change (?:my|the)|wrong|instead|remove|forget|"
     r"not\s+\w+\s*,?\s+(?:it is|it's|but)|update (?:my|the)|"
-    r"गलत|बदल(?:ें|ो)|दुरुस्ती|சரியில்லை|மாற்று|ತಪ್ಪು|ಬದಲಾಯಿಸಿ|"
-    r"తప్పు|మార్చు)\b",
+    r"गलत|नहीं|बदल(?:ें|ो)|दुरुस्ती|சரியில்லை|இல்லை|மாற்று|ತಪ್ಪು|ಬದಲಾಯಿಸಿ|"
+    r"తప్పు|కాదు|మార్చు|തിരുത്ത്|തെറ്റ്|മാറ്റുക|ശരിയല്ല|അല്ല)\b",
     re.IGNORECASE,
 )
 _LANGUAGE_PRIVACY_WARNINGS = {
     "en": "Please do not share Aadhaar, PAN, passwords, PINs, OTPs, or bank credentials.",
     "hi": "कृपया आधार, पैन, पासवर्ड, पिन, ओटीपी या बैंक की जानकारी साझा न करें।",
+    "ml": "ആധാർ, പാൻ, പാസ്‌വേഡ്, പിൻ, ഒടിപി അല്ലെങ്കിൽ ബാങ്ക് വിവരങ്ങൾ പങ്കിടരുത്.",
     "mr": "कृपया आधार, पॅन, पासवर्ड, पिन, ओटीपी किंवा बँकेची माहिती शेअर करू नका.",
     "ta": "ஆதார், பான், கடவுச்சொல், PIN, OTP அல்லது வங்கி விவரங்களைப் பகிர வேண்டாம்.",
     "te": "ఆధార్, పాన్, పాస్‌వర్డ్, పిన్, ఓటీపీ లేదా బ్యాంక్ వివరాలను పంచుకోవద్దు.",
     "kn": "ಆಧಾರ್, ಪ್ಯಾನ್, ಪಾಸ್‌ವರ್ಡ್, ಪಿನ್, ಒಟಿಪಿ ಅಥವಾ ಬ್ಯಾಂಕ್ ವಿವರಗಳನ್ನು ಹಂಚಿಕೊಳ್ಳಬೇಡಿ.",
 }
 _FIELD_BY_ID = {field.id: field for field in APPLICATION_FIELDS}
+_FIELD_ORDER = [field.id for field in APPLICATION_FIELDS]
+_FIELD_ORDER_INDEX = {field_id: index for index, field_id in enumerate(_FIELD_ORDER)}
 _MIN_AUTO_ACCEPT_CONFIDENCE = 0.85
 _EXPLICIT_DATE_EVIDENCE = re.compile(
     r"(?:\b\d{4}[-/]\d{1,2}[-/]\d{1,2}\b|"
@@ -126,6 +129,16 @@ def _localized_missing_question(field_id: str, language: str) -> str:
             "state": "நீங்கள் எந்த மாநிலத்தில் வசிக்கிறீர்கள்?",
             "occupation": "நீங்கள் என்ன வேலை செய்கிறீர்கள்?",
             "account_type": "சேமிப்புக் கணக்கு விண்ணப்பத்தைத் தயாரிக்க விரும்புகிறீர்களா?",
+        },
+        "ml": {
+            "full_name": "നിങ്ങളുടെ പൂർണ്ണ പേര് എന്താണ്?",
+            "date_of_birth": "നിങ്ങളുടെ ജനനത്തീയതി എന്താണ്?",
+            "mobile_number": "നിങ്ങളുടെ മൊബൈൽ നമ്പർ എന്താണ്?",
+            "address": "നിങ്ങളുടെ വിലാസം എന്താണ്?",
+            "city": "നിങ്ങൾ ഏത് നഗരത്തിലോ ഗ്രാമത്തിലോ ആണ് താമസിക്കുന്നത്?",
+            "state": "നിങ്ങൾ ഏത് സംസ്ഥാനത്താണ് താമസിക്കുന്നത്?",
+            "occupation": "നിങ്ങൾ എന്ത് ജോലി ചെയ്യുന്നു?",
+            "account_type": "സേവിംഗ്സ് അക്കൗണ്ട് അപേക്ഷ തയ്യാറാക്കണോ?",
         },
         "te": {
             "full_name": "మీ పూర్తి పేరు ఏమిటి?",
@@ -329,6 +342,34 @@ async def process_message(
     audit_records: list[ConversationExtraction] = []
 
     if provider_result.intent == "form":
+        if provider_result.confirmed_fields and getattr(provider, "mode", None) != "demo":
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail={
+                    "code": "provider_untrusted_confirmation",
+                    "message": "Conversation provider returned an unsupported confirmation.",
+                },
+            )
+        if any(
+            field_id not in REQUIRED_FIELD_IDS
+            for field_id in provider_result.confirmed_fields
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail={
+                    "code": "provider_invalid_confirmation",
+                    "message": "Conversation provider returned an unsupported confirmation field.",
+                },
+            )
+        if provider_result.confirmed_fields:
+            draft.confirmed_fields = list(
+                dict.fromkeys(
+                    [
+                        *(draft.confirmed_fields or []),
+                        *provider_result.confirmed_fields,
+                    ]
+                )
+            )
         if provider_result.next_question_field and (
             provider_result.next_question_field not in APPLICATION_FIELD_IDS
         ):
@@ -571,10 +612,19 @@ async def process_message(
     validation_errors = dict(application.validation_errors)
     validation_errors.update(rejected_errors)
     missing_fields = list(application.missing_fields)
-    pending_fields = sorted(confirmation_fields)
+    pending_fields = sorted(
+        confirmation_fields,
+        key=lambda field_id: _FIELD_ORDER_INDEX.get(field_id, len(_FIELD_ORDER)),
+    )
     priority_fields = list(dict.fromkeys(
         list(rejected_errors)
-        + sorted(clarification_fields)
+        + sorted(
+            clarification_fields,
+            key=lambda field_id: _FIELD_ORDER_INDEX.get(
+                field_id,
+                len(_FIELD_ORDER),
+            ),
+        )
         + pending_fields
         + missing_fields
     ))

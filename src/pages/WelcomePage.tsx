@@ -7,6 +7,7 @@ import HowItWorksSection from '../components/common/HowItWorksSection'
 import LanguageSelector from '../components/common/LanguageSelector'
 import TrustSection from '../components/common/TrustSection'
 import { languages } from '../constants/languages'
+import { text } from '../constants/copy'
 import { welcomeSpeech } from '../constants/welcomeSpeech'
 import { useExperience } from '../context/ExperienceContext'
 
@@ -26,9 +27,7 @@ export default function WelcomePage() {
 
   const toggleSpeech = () => {
     if (!('speechSynthesis' in window) || !('SpeechSynthesisUtterance' in window)) {
-      setSpeechMessage(
-        'Welcome audio is not available in this browser. You can read the welcome instructions on this page.',
-      )
+      setSpeechMessage(text(language, 'welcomeAudioUnavailable'))
       return
     }
 
@@ -36,7 +35,7 @@ export default function WelcomePage() {
     if (isSpeaking || speech.speaking) {
       speech.cancel()
       setIsSpeaking(false)
-      setSpeechMessage('Welcome audio stopped.')
+      setSpeechMessage(text(language, 'welcomeAudioStopped'))
       return
     }
 
@@ -50,9 +49,7 @@ export default function WelcomePage() {
       candidate.lang.toLowerCase().startsWith(language),
     )
     if (voices.length > 0 && !voice) {
-      setSpeechMessage(
-        `Speech in ${selectedLanguage.name} is not available in this browser. You can read the welcome instructions on this page.`,
-      )
+      setSpeechMessage(text(language, 'welcomeVoiceUnavailable'))
       return
     }
 
@@ -63,20 +60,18 @@ export default function WelcomePage() {
     }
     utterance.onstart = () => {
       setIsSpeaking(true)
-      setSpeechMessage(`Playing welcome instructions in ${selectedLanguage.name}.`)
+      setSpeechMessage(text(language, 'welcomeAudioPlaying'))
     }
     utterance.onend = () => {
       setIsSpeaking(false)
-      setSpeechMessage('Welcome instructions finished.')
+      setSpeechMessage(text(language, 'welcomeAudioFinished'))
     }
     utterance.onerror = (event) => {
       setIsSpeaking(false)
       if (event.error === 'canceled' || event.error === 'interrupted') {
         return
       }
-      setSpeechMessage(
-        'Welcome audio could not be played. You can read the welcome instructions on this page.',
-      )
+      setSpeechMessage(text(language, 'welcomeAudioFailed'))
     }
 
     setSpeechMessage('')
@@ -99,13 +94,11 @@ export default function WelcomePage() {
         <div className="welcome-hero__copy">
           <p className="welcome-hero__theme">
             <span aria-hidden="true" />
-            Everyday access for all
+            {text(language, 'welcomeTheme')}
           </p>
-          <h1 id="welcome-title">Your voice is your form.</h1>
+          <h1 id="welcome-title">{text(language, 'welcomeTitle')}</h1>
           <p className="welcome-hero__description">
-            Banking applications, made simple. Speak naturally in your
-            language, and we&apos;ll help you prepare your application—one
-            conversation at a time.
+            {text(language, 'welcomeIntro')}
           </p>
 
           <LanguageSelector />
@@ -113,7 +106,7 @@ export default function WelcomePage() {
           <div className="welcome-actions">
             <Link className="welcome-primary-action" to="/consent">
               <Mic2 aria-hidden="true" size={21} />
-              Start with your voice
+              {text(language, 'startVoice')}
               <ArrowRight aria-hidden="true" className="welcome-primary-action__arrow" size={19} />
             </Link>
             <button
@@ -121,12 +114,12 @@ export default function WelcomePage() {
               onClick={scrollToHowItWorks}
               type="button"
             >
-              See how it works
+              {text(language, 'seeHow')}
               <ArrowDown aria-hidden="true" size={17} />
             </button>
           </div>
           <p className="welcome-hero__reassurance">
-            No rush. You can ask for help at any time.
+            {text(language, 'noRush')}
           </p>
         </div>
 
@@ -149,8 +142,7 @@ export default function WelcomePage() {
           i
         </span>
         <p>
-          <strong>Prototype notice.</strong> FormAI is a prototype. It does not
-          open bank accounts, verify identity, or submit applications to banks.
+          <strong>{text(language, 'privacyTitle')}</strong> {text(language, 'privacyBody')}
         </p>
       </aside>
     </div>

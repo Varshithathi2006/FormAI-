@@ -2,7 +2,11 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { ArrowLeft, ArrowRight, CheckCircle2, LoaderCircle, Save, Trash2 } from 'lucide-react'
 import { Link, Navigate, useNavigate } from 'react-router-dom'
 import type { ApplicationDraft, FormField } from '../types/api'
+import { fieldLabel, text } from '../constants/copy'
+import { languages } from '../constants/languages'
+import { useExperience } from '../context/ExperienceContext'
 import { useSession } from '../context/SessionContext'
+import { speakText } from '../services/speech/browserSpeechService'
 import {
   approveApplication,
   fetchApplication,
@@ -13,6 +17,7 @@ import {
 
 export default function ReviewPage() {
   const navigate = useNavigate()
+  const { language } = useExperience()
   const { session, isRestoring } = useSession()
   const [draft, setDraft] = useState<ApplicationDraft | null>(null)
   const [fields, setFields] = useState<FormField[]>([])
@@ -24,6 +29,7 @@ export default function ReviewPage() {
   const [confirmedFields, setConfirmedFields] = useState<string[]>([])
   const [loadAttempt, setLoadAttempt] = useState(0)
   const [error, setError] = useState<string | null>(null)
+  const [readbackError, setReadbackError] = useState<string | null>(null)
 
   useEffect(() => {
     if (!session || session.consent_status !== 'granted') {
@@ -68,7 +74,7 @@ export default function ReviewPage() {
   }, [session, loadAttempt])
 
   if (isRestoring) {
-    return <p className="workflow-status">Restoring your saved session…</p>
+    return <p className="workflow-status">    {text(language, 'restoringSession')}</p>
   }
   if (!session || session.consent_status !== 'granted') {
     return <Navigate to="/consent" replace />
@@ -93,7 +99,7 @@ export default function ReviewPage() {
       )
       const validation = await validateApplication(session.id)
       if (!validation.valid) {
-        setError('Some details are missing or need correction. Review the highlighted fields.')
+        setError(text(language, 'missingDraft'))
         setIsApproving(false)
         return
       }
@@ -150,11 +156,32 @@ export default function ReviewPage() {
     (field) => (values[field.id] ?? '') !== (draft?.application_data[field.id] ?? ''),
   )
 
+  const readDraftAloud = async () => {
+    const selectedLanguage = languages.find((option) => option.code === language)
+    if (!selectedLanguage || !draft) {
+      return
+    }
+    const summary = fields
+      .filter((field) => values[field.id])
+      .map((field) => `${fieldLabel(language, field.id)}: ${values[field.id]}`)
+      .join('. ')
+    setReadbackError(null)
+    try {
+      await speakText(summary, selectedLanguage.locale)
+    } catch (readbackFailure) {
+      setReadbackError(
+        readbackFailure instanceof Error
+          ? readbackFailure.message
+          : 'Unable to read this draft aloud.',
+      )
+    }
+  }
+
   if (isLoading) {
     return (
       <p className="workflow-status" role="status">
         <LoaderCircle aria-hidden="true" className="spin" size={18} />
-        Loading your draft for review…
+        {text(language, 'loadingReview')}
       </p>
     )
   }
@@ -163,14 +190,18 @@ export default function ReviewPage() {
     <section aria-labelledby="review-title" className="workflow-page workflow-page--wide">
       <Link className="workflow-back-link" to="/application">
         <ArrowLeft aria-hidden="true" size={18} />
-        Back to your draft
+        {text(language, 'backDraft')}
       </Link>
-      <p className="eyebrow">Review before approval</p>
-      <h1 id="review-title">Check every detail.</h1>
+      <p className="eyebrow">{text(language, 'reviewEyebrow')}</p>
+      <h1 id="review-title">{text(language, 'reviewTitle')}</h1>
       <p className="workflow-page__intro">
-        This draft is for your review only. Approving it creates a downloadable
-        prototype PDF; it does not send anything to a bank.
+        {text(language, 'reviewIntro')}
       </p>
+      <button className="workflow-secondary-button" onClick={readDraftAloud} type="button">
+        <CheckCircle2 aria-hidden="true" size={17} />
+        {text(language, 'readDraft')}
+      </button>
+      {readbackError && <p role="status">{readbackError}</p>}
 
       {error && (
         <div className="workflow-error" role="alert">
@@ -200,7 +231,7 @@ export default function ReviewPage() {
           <form className="review-list" onSubmit={saveReviewChanges}>
             {fields.map((field) => (
               <div className="review-list__row" key={field.id}>
-                <label htmlFor={`review-${field.id}`}>{field.label}</label>
+                <label htmlFor={`review-${field.id}`}>{fieldLabel(language, field.id)}</label>
                 <div className="review-list__value">
                   {field.type === 'select' ? (
                     <select
@@ -230,12 +261,12 @@ export default function ReviewPage() {
                   )}
                   <span className={`field-state field-state--${draft.field_status[field.id]?.status ?? 'missing'}`}>
                     {draft.field_status[field.id]?.status === 'completed'
-                      ? 'Validated'
+                      ? text(language, 'validated')
                       : draft.field_status[field.id]?.status === 'unconfirmed'
-                        ? 'Needs confirmation'
+                        ? text(language, 'collectedCheck')
                         : draft.field_status[field.id]?.status === 'invalid'
-                          ? 'Needs correction'
-                          : 'Missing'}
+                          ? text(language, 'needsClarification')
+                          : text(language, 'missing')}
                   </span>
                   {values[field.id] && (
                     <button
@@ -264,14 +295,14 @@ export default function ReviewPage() {
                 type="submit"
               >
                 <Save aria-hidden="true" size={17} />
-                {isSaving ? 'Saving changes…' : 'Save changes'}
+                {isSaving ? text(language, 'saving') : text(language, 'saveChanges')}
               </button>
             </div>
           </form>
 
           {draft.missing_fields.length > 0 && (
             <div className="review-attention" role="status">
-              <strong>Still needed:</strong>{' '}
+              <strong>{text(language, 'missing')}:</strong>{' '}
               {fields
                 .filter((field) => draft.missing_fields.includes(field.id))
                 .map((field) => field.label)
@@ -286,9 +317,7 @@ export default function ReviewPage() {
               type="checkbox"
             />
             <span>
-              I have reviewed these details and explicitly confirm this
-              application draft. Approval creates a local prototype PDF only;
-              nothing is sent to a bank.
+              {text(language, 'confirmDraft')}
             </span>
           </label>
 
@@ -307,11 +336,11 @@ export default function ReviewPage() {
               type="button"
             >
               <CheckCircle2 aria-hidden="true" size={19} />
-              {isApproving ? 'Checking draft…' : 'Approve draft'}
+              {isApproving ? text(language, 'checkingDraft') : text(language, 'approveDraft')}
               <ArrowRight aria-hidden="true" size={18} />
             </button>
             <Link className="workflow-secondary-link" to="/application">
-              Return to conversation
+              {text(language, 'backDraft')}
             </Link>
           </div>
         </>

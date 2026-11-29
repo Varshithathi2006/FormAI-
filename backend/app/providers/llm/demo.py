@@ -1,0 +1,322 @@
+import re
+import unicodedata
+
+from app.schemas.conversation import ExtractedField, ProviderConversationResult
+from app.schemas.form_fields import APPLICATION_FIELDS
+
+_FIELD_ORDER = [field.id for field in APPLICATION_FIELDS]
+_MOBILE = re.compile(r"(?<!\d)(?:\+?91[\s-]?)?[6-9]\d{9}(?!\d)")
+_DATE = re.compile(r"(?<!\d)(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})(?!\d)")
+_DATE_ISO = re.compile(r"(?<!\d)(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})(?!\d)")
+_NAME_PATTERNS = {
+    "en": re.compile(r"\b(?:my name is|i am|i'm)\s+([^,.!?]+)", re.IGNORECASE),
+    "hi": re.compile(r"(?:मेरा नाम|मैं)\s+([^,.!?।]+?)(?:\s+है|[।,.!?]|$)"),
+    "ta": re.compile(r"(?:என் பெயர்|நான்)\s+([^,.!?।]+?)(?:\s+என்று|[।,.!?]|$)"),
+    "ml": re.compile(r"(?:എന്റെ പേര്|ഞാൻ)\s+([^,.!?।]+?)(?:\s+ആണ്|[।,.!?]|$)"),
+    "te": re.compile(r"(?:నా పేరు|నేను)\s+([^,.!?।]+?)(?:\s+అని|[।,.!?]|$)"),
+}
+_FARMER_TERMS = {
+    "en": ("farmer", "farming", "agriculture"),
+    "hi": ("किसान", "खेती", "कृषक"),
+    "ta": ("விவசாயி", "விவசாயம்"),
+    "ml": ("കർഷകൻ", "കൃഷി", "കർഷക"),
+    "te": ("రైతు", "వ్యవసాయం"),
+}
+_SAVINGS_TERMS = {
+    "en": ("savings", "save account"),
+    "hi": ("बचत", "सेविंग"),
+    "ta": ("சேமிப்பு",),
+    "ml": ("സേവിംഗ്സ്", "സമ്പാദ്യ"),
+    "te": ("పొదుపు", "సేవింగ్స్"),
+}
+
+_QUESTIONS = {
+    "en": {
+        "full_name": "What is your full name?",
+        "date_of_birth": "What is your date of birth? Please say day, month, and year.",
+        "mobile_number": "What 10-digit mobile number would you like on the draft?",
+        "address": "What is your home or village address?",
+        "city": "Which town or village do you live in?",
+        "state": "Which state do you live in?",
+        "occupation": "What work do you do?",
+        "account_type": "This demo prepares a savings-account draft only. Would you like to continue?",
+    },
+    "ta": {
+        "full_name": "உங்கள் முழுப் பெயர் என்ன?",
+        "date_of_birth": "உங்கள் பிறந்த தேதியை நாள், மாதம், ஆண்டு எனச் சொல்லுங்கள்.",
+        "mobile_number": "வரைவில் சேர்க்க வேண்டிய 10 இலக்க கைபேசி எண் என்ன?",
+        "address": "உங்கள் வீட்டு அல்லது கிராம முகவரி என்ன?",
+        "city": "நீங்கள் எந்த நகரம் அல்லது கிராமத்தில் வசிக்கிறீர்கள்?",
+        "state": "நீங்கள் எந்த மாநிலத்தில் வசிக்கிறீர்கள்?",
+        "occupation": "நீங்கள் என்ன வேலை செய்கிறீர்கள்?",
+        "account_type": "இந்த மாதிரி சேமிப்புக் கணக்கு வரைவையே தயாரிக்கும். தொடர விரும்புகிறீர்களா?",
+    },
+    "hi": {
+        "full_name": "आपका पूरा नाम क्या है?",
+        "date_of_birth": "अपनी जन्मतिथि दिन, महीना और साल बताइए।",
+        "mobile_number": "मसौदे में जोड़ने के लिए आपका 10 अंकों का मोबाइल नंबर क्या है?",
+        "address": "आपका घर या गाँव का पता क्या है?",
+        "city": "आप किस शहर या गाँव में रहते हैं?",
+        "state": "आप किस राज्य में रहते हैं?",
+        "occupation": "आप क्या काम करते हैं?",
+        "account_type": "यह डेमो केवल बचत खाते का मसौदा बनाता है। क्या आप आगे बढ़ना चाहते हैं?",
+    },
+    "ml": {
+        "full_name": "നിങ്ങളുടെ മുഴുവൻ പേര് എന്താണ്?",
+        "date_of_birth": "ജനനത്തീയതി ദിവസം, മാസം, വർഷം എന്ന ക്രമത്തിൽ പറയൂ.",
+        "mobile_number": "കരടിൽ ചേർക്കേണ്ട 10 അക്ക മൊബൈൽ നമ്പർ എന്താണ്?",
+        "address": "നിങ്ങളുടെ വീടിന്റെ അല്ലെങ്കിൽ ഗ്രാമത്തിന്റെ വിലാസം എന്താണ്?",
+        "city": "നിങ്ങൾ ഏത് പട്ടണത്തിലോ ഗ്രാമത്തിലോ ആണ് താമസിക്കുന്നത്?",
+        "state": "നിങ്ങൾ ഏത് സംസ്ഥാനത്താണ് താമസിക്കുന്നത്?",
+        "occupation": "നിങ്ങൾ എന്ത് ജോലി ചെയ്യുന്നു?",
+        "account_type": "ഈ ഡെമോ സേവിംഗ്സ് അക്കൗണ്ടിന്റെ കരട് മാത്രമേ തയ്യാറാക്കൂ. തുടരണമോ?",
+    },
+    "te": {
+        "full_name": "మీ పూర్తి పేరు ఏమిటి?",
+        "date_of_birth": "మీ పుట్టిన తేదీని రోజు, నెల, సంవత్సరం క్రమంలో చెప్పండి.",
+        "mobile_number": "ముసాయిదాలో చేర్చాల్సిన 10 అంకెల మొబైల్ నంబర్ ఏమిటి?",
+        "address": "మీ ఇంటి లేదా గ్రామ చిరునామా ఏమిటి?",
+        "city": "మీరు ఏ పట్టణం లేదా గ్రామంలో నివసిస్తున్నారు?",
+        "state": "మీరు ఏ రాష్ట్రంలో నివసిస్తున్నారు?",
+        "occupation": "మీరు ఏ పని చేస్తారు?",
+        "account_type": "ఈ డెమో పొదుపు ఖాతా ముసాయిదాను మాత్రమే తయారు చేస్తుంది. కొనసాగించాలా?",
+    },
+}
+
+_THANKS = {
+    "en": "Thank you. I noted that.",
+    "ta": "நன்றி. இதைக் குறித்துக்கொண்டேன்.",
+    "hi": "धन्यवाद। मैंने इसे लिख लिया है।",
+    "ml": "നന്ദി. ഞാൻ ഇത് രേഖപ്പെടുത്തി.",
+    "te": "ధన్యవాదాలు. నేను దీన్ని నమోదు చేశాను.",
+}
+_START_PROMPTS = {
+    "en": "I can guide you one question at a time. I do not use AI in this demo.",
+    "ta": "இந்த மாதிரியில் AI பயன்படுத்தப்படாது. ஒவ்வொரு கேள்வியாக வழிகாட்டுவேன்.",
+    "hi": "इस डेमो में AI का उपयोग नहीं होता। मैं एक-एक सवाल पूछकर मदद करूँगा।",
+    "ml": "ഈ ഡെമോയിൽ AI ഉപയോഗിക്കുന്നില്ല. ഓരോ ചോദ്യമായി ഞാൻ സഹായിക്കാം.",
+    "te": "ఈ డెమోలో AI ఉపయోగించబడదు. ఒక్కో ప్రశ్నతో నేను సహాయం చేస్తాను.",
+}
+_YES_TERMS = {
+    "en": ("yes", "okay", "ok", "continue", "sure"),
+    "ta": ("ஆம்", "சரி", "தொடர"),
+    "hi": ("हाँ", "हां", "ठीक", "जारी"),
+    "ml": ("അതെ", "ശരി", "തുടര"),
+    "te": ("అవును", "సరే", "కొనసాగ"),
+}
+_CORRECTION_TERMS = {
+    "en": ("actually", "correction", "not correct", "change it", "no"),
+    "ta": ("திருத்தம்", "தவறு", "மாற்று", "சரியில்லை", "இல்லை"),
+    "hi": ("असल में", "गलत", "बदलें", "सही नाम", "नहीं"),
+    "ml": ("തിരുത്ത്", "തെറ്റ്", "മാറ്റുക", "ശരിയല്ല", "അല്ല"),
+    "te": ("సవరణ", "తప్పు", "మార్చు", "సరైంది కాదు", "కాదు"),
+}
+_CONFIRM_QUESTIONS = {
+    "en": "I heard “{value}”. Is that correct? Say yes, or tell me the correction.",
+    "ta": "“{value}” என்று கேட்டேன். இது சரியா? ஆம் என்று சொல்லுங்கள் அல்லது திருத்தத்தைச் சொல்லுங்கள்.",
+    "hi": "मैंने “{value}” सुना। क्या यह सही है? हाँ कहें या सुधार बताएं।",
+    "ml": "“{value}” എന്നാണ് ഞാൻ കേട്ടത്. ശരിയാണോ? അതെ എന്ന് പറയുക, അല്ലെങ്കിൽ തിരുത്തുക.",
+    "te": "“{value}” అని విన్నాను. ఇది సరైనదా? అవును అని చెప్పండి లేదా సరిచెప్పండి.",
+}
+def _normalize_digits(value: str) -> str:
+    return "".join(
+        str(unicodedata.digit(character)) if character.isdigit() else character
+        for character in value
+    )
+
+
+def _extract_value(field_id: str, message: str, language: str) -> tuple[str | None, str]:
+    normalized = _normalize_digits(message).strip()
+    if field_id == "full_name":
+        match = _NAME_PATTERNS.get(language, _NAME_PATTERNS["en"]).search(message)
+        if match:
+            return match.group(1).strip(), match.group(0).strip()
+    elif field_id == "date_of_birth":
+        match = _DATE_ISO.search(normalized)
+        if match:
+            year, month, day = match.groups()
+            return f"{int(year):04d}-{int(month):02d}-{int(day):02d}", match.group(0)
+        match = _DATE.search(normalized)
+        if match:
+            day, month, year = match.groups()
+            return f"{int(year):04d}-{int(month):02d}-{int(day):02d}", match.group(0)
+    elif field_id == "mobile_number":
+        match = _MOBILE.search(normalized)
+        if match:
+            digits = re.sub(r"\D", "", match.group(0))
+            return digits[-10:], match.group(0)
+    elif field_id == "occupation":
+        if any(term in message.casefold() for term in _FARMER_TERMS.get(language, ())):
+            return "Farmer", message.strip()
+    elif field_id == "account_type":
+        if any(term in message.casefold() for term in _SAVINGS_TERMS.get(language, ())):
+            return "savings", message.strip()
+        if any(term in message.casefold() for term in _YES_TERMS.get(language, ())):
+            return "savings", message.strip()
+    elif field_id in {"full_name", "address", "city", "state", "occupation"} and message.strip():
+        return message.strip(), message.strip()
+
+    return None, ""
+
+
+def _strip_correction_prefix(message: str, language: str) -> str:
+    terms = sorted(_CORRECTION_TERMS[language], key=len, reverse=True)
+    pattern = re.compile(
+        r"^\s*(?:" + "|".join(re.escape(term) for term in terms) + r")[\s,.:;—-]*",
+        re.IGNORECASE,
+    )
+    return pattern.sub("", message, count=1).strip()
+
+
+class DemoConversationProvider:
+    mode = "demo"
+
+    async def process_message(
+        self,
+        *,
+        message: str,
+        language: str,
+        application_data: dict[str, object],
+        missing_fields: list[str],
+        needs_confirmation: list[str],
+        conversation_history: list[dict[str, str]],
+    ) -> ProviderConversationResult:
+        locale = language if language in _QUESTIONS else "en"
+        ordered_missing = [
+            field_id
+            for field_id in _FIELD_ORDER
+            if field_id in missing_fields and not application_data.get(field_id)
+        ]
+        target = ordered_missing[0] if ordered_missing else None
+        confirmation_target = next(
+            (
+                field_id
+                for field_id in _FIELD_ORDER
+                if field_id in needs_confirmation and application_data.get(field_id)
+            ),
+            None,
+        )
+        extracted_fields: list[ExtractedField] = []
+        confirmed_fields: list[str] = []
+        is_correction = any(
+            term in message.casefold()
+            for term in _CORRECTION_TERMS[locale]
+        )
+        is_affirmative = any(
+            term in message.casefold()
+            for term in _YES_TERMS[locale]
+        )
+
+        if confirmation_target:
+            if is_affirmative and not is_correction:
+                confirmed_fields.append(confirmation_target)
+                next_field = target
+                response = (
+                    f"{_THANKS[locale]} {_QUESTIONS[locale][next_field]}"
+                    if next_field
+                    else f"{_THANKS[locale]} Your required details are ready to review."
+                )
+                return ProviderConversationResult(
+                    assistant_response=response,
+                    confirmed_fields=confirmed_fields,
+                    next_question=_QUESTIONS[locale][next_field] if next_field else None,
+                    next_question_field=next_field,
+                )
+            if is_correction:
+                corrected = _strip_correction_prefix(message, locale).strip(" ,.!?")
+                value, evidence = _extract_value(
+                    confirmation_target,
+                    corrected,
+                    locale,
+                )
+                if value is None and corrected and len(corrected) <= 240:
+                    value, evidence = corrected, message.strip()
+                if value and len(value) <= 240 and len(evidence) <= 500:
+                    extracted_fields.append(
+                        ExtractedField(
+                            field_name=confirmation_target,
+                            value=value,
+                            confidence=0.96,
+                            evidence=evidence or message.strip(),
+                            status="updated",
+                        )
+                    )
+                    response = _CONFIRM_QUESTIONS[locale].format(value=value)
+                    return ProviderConversationResult(
+                        assistant_response=response,
+                        extracted_fields=extracted_fields,
+                        next_question=response,
+                        next_question_field=confirmation_target,
+                    )
+            current_value = str(application_data[confirmation_target])
+            value_for_readback = (
+                "your mobile number"
+                if confirmation_target == "mobile_number"
+                else current_value
+            )
+            response = _CONFIRM_QUESTIONS[locale].format(
+                value=value_for_readback
+            )
+            return ProviderConversationResult(
+                assistant_response=response,
+                next_question=response,
+                next_question_field=confirmation_target,
+            )
+
+        if target:
+            value, evidence = _extract_value(target, message, locale)
+            if (
+                value is None
+                and conversation_history
+                and conversation_history[-1]["role"] == "assistant"
+                and target in {"full_name", "address", "city", "state", "occupation"}
+                and len(message.strip()) <= 240
+            ):
+                value, evidence = message.strip(), message.strip()
+            if value and len(value) <= 240 and len(evidence) <= 500:
+                extracted_fields.append(
+                    ExtractedField(
+                        field_name=target,
+                        value=value,
+                        confidence=0.96,
+                        evidence=evidence,
+                        status="new",
+                    )
+                )
+                remaining = [field for field in ordered_missing if field != target]
+            else:
+                remaining = ordered_missing
+        else:
+            remaining = []
+
+        next_field = remaining[0] if remaining else None
+        if extracted_fields:
+            field = extracted_fields[0]
+            value_for_readback = (
+                "your mobile number"
+                if field.field_name == "mobile_number"
+                else field.value
+            )
+            response = _CONFIRM_QUESTIONS[locale].format(value=value_for_readback)
+            next_question = response
+            next_question_field = field.field_name
+        elif next_field:
+            response = f"{_THANKS[locale]} {_QUESTIONS[locale][next_field]}"
+            next_question = _QUESTIONS[locale][next_field]
+            next_question_field = next_field
+        elif target:
+            response = f"{_START_PROMPTS[locale]} {_QUESTIONS[locale][target]}"
+            next_question = _QUESTIONS[locale][target]
+            next_question_field = target
+        else:
+            response = f"{_THANKS[locale]} Your required details are ready to review."
+            next_question = None
+            next_question_field = None
+
+        return ProviderConversationResult(
+            assistant_response=response,
+            extracted_fields=extracted_fields,
+            next_question=next_question,
+            next_question_field=next_question_field,
+            confirmed_fields=confirmed_fields,
+        )

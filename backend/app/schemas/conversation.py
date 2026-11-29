@@ -41,6 +41,7 @@ class ProviderConversationResult(BaseModel):
     next_question: str | None = Field(default=None, max_length=500)
     next_question_field: str | None = Field(default=None, max_length=40)
     removed_fields: list[str] = Field(default_factory=list, max_length=16)
+    confirmed_fields: list[str] = Field(default_factory=list, max_length=16)
 
 
 class ConversationResult(BaseModel):

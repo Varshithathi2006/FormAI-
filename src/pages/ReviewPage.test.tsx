@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ApplicationDraft, FormField } from '../types/api'
+import { ExperienceProvider } from '../context/ExperienceContext'
 import ReviewPage from './ReviewPage'
 
 const mocks = vi.hoisted(() => ({
@@ -110,7 +111,11 @@ function makeDraft(
 }
 
 function renderReview() {
-  return render(<ReviewPage />)
+  return render(
+    <ExperienceProvider>
+      <ReviewPage />
+    </ExperienceProvider>,
+  )
 }
 
 describe('ReviewPage', () => {
@@ -155,7 +160,7 @@ describe('ReviewPage', () => {
         [],
       )
     })
-    expect(await screen.findByText('Still needed:')).toBeInTheDocument()
+    expect(await screen.findByText('Missing:')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Approve draft' })).toBeDisabled()
   })
 

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
-import { ArrowRight, LoaderCircle, Mic, RotateCcw, Send, ShieldAlert, Trash2 } from 'lucide-react'
+import { ArrowRight, LoaderCircle, Mic, RotateCcw, Send, ShieldAlert, Trash2, Volume2 } from 'lucide-react'
 import { Navigate, useNavigate } from 'react-router-dom'
 import type {
   ApplicationDraft,
@@ -17,7 +17,9 @@ import {
 } from '../services/api/applicationService'
 import { fetchMessages, sendMessage } from '../services/api/conversationService'
 import { languages } from '../constants/languages'
+import { fieldDescription, fieldLabel, text } from '../constants/copy'
 import type { SpeechRecognitionState } from '../services/speech/types'
+import { speakText } from '../services/speech/browserSpeechService'
 
 export default function ApplicationPage() {
   const navigate = useNavigate()
@@ -36,6 +38,7 @@ export default function ApplicationPage() {
   const [isSaving, setIsSaving] = useState(false)
   const [isSending, setIsSending] = useState(false)
   const [loadAttempt, setLoadAttempt] = useState(0)
+  const [speechPlaybackError, setSpeechPlaybackError] = useState<string | null>(null)
   const conversationEndRef = useRef<HTMLDivElement>(null)
   const messageInputRef = useRef<HTMLTextAreaElement>(null)
   const speechPrefix = useRef('')
@@ -112,7 +115,7 @@ export default function ApplicationPage() {
   }, [messages, isSending])
 
   if (isRestoring) {
-    return <p className="workflow-status">Restoring your saved session…</p>
+    return <p className="workflow-status">{text(language, 'restoringSession')}</p>
   }
   if (!session || session.consent_status !== 'granted') {
     return <Navigate to="/consent" replace />
@@ -242,15 +245,15 @@ export default function ApplicationPage() {
   const fieldStatusLabel = (fieldId: string) => {
     const status = application?.field_status[fieldId]?.status ?? 'missing'
     if (status === 'completed') {
-      return 'Validated'
+      return text(language, 'validated')
     }
     if (status === 'unconfirmed') {
-      return 'Collected — check this detail'
+      return text(language, 'collectedCheck')
     }
     if (status === 'invalid') {
-      return 'Needs clarification'
+      return text(language, 'needsClarification')
     }
-    return 'Missing'
+    return text(language, 'missing')
   }
 
   const startSpeech = () => {
@@ -272,24 +275,53 @@ export default function ApplicationPage() {
     messageInputRef.current?.focus()
   }
 
+  const readLatestResponse = async () => {
+    const latestResponse = [...messages].reverse().find((message) => message.role === 'assistant')
+    const selectedLanguage = languages.find((option) => option.code === language)
+    if (!latestResponse || !selectedLanguage) {
+      return
+    }
+    setSpeechPlaybackError(null)
+    try {
+      await speakText(latestResponse.content, selectedLanguage.locale)
+    } catch (error) {
+      setSpeechPlaybackError(
+        error instanceof Error ? error.message : 'Unable to play this response.',
+      )
+    }
+  }
+
   const speechStatusText = (state: SpeechRecognitionState): string => {
     switch (state.status) {
       case 'idle':
         return speech.isSupported
-          ? 'Microphone is off. Start listening or type your message.'
-          : 'Speech recognition is not available in this browser. You can type your message instead.'
+          ? text(language, 'speechMicOff')
+          : text(language, 'speechUnsupported')
       case 'requesting':
-        return 'Waiting for microphone permission. Allow access in your browser when asked.'
+        return text(language, 'speechPermission')
       case 'listening':
-        return 'Listening. Speak now, then stop recording when you are finished.'
+        return text(language, 'speechListening')
       case 'processing':
-        return 'Processing speech into a transcript…'
+        return text(language, 'speechProcessing')
       case 'transcript':
-        return 'Transcript ready. Review or edit it before sending.'
+        return text(language, 'speechTranscript')
       case 'unsupported':
-        return state.message
+        return text(language, 'speechUnsupported')
       case 'error':
-        return state.failure.message
+        switch (state.failure.code) {
+          case 'permission-denied':
+            return text(language, 'speechPermissionDenied')
+          case 'microphone-unavailable':
+            return text(language, 'speechMicrophoneMissing')
+          case 'no-speech':
+            return text(language, 'speechNoSpeech')
+          case 'network':
+            return text(language, 'speechNetwork')
+          case 'language-unavailable':
+            return text(language, 'speechLanguageUnavailable')
+          default:
+            return text(language, 'speechUnknown')
+        }
     }
   }
 
@@ -326,7 +358,7 @@ export default function ApplicationPage() {
             type="button"
           >
             <RotateCcw aria-hidden="true" size={17} />
-            Retry loading
+            {text(language, 'retryLoad')}
           </button>
         </section>
       )
@@ -334,7 +366,7 @@ export default function ApplicationPage() {
     return (
       <p className="workflow-status" role="status">
         <LoaderCircle aria-hidden="true" className="spin" size={18} />
-        Loading your saved draft…
+        {text(language, 'loadingDraft')}
       </p>
     )
   }
@@ -354,7 +386,7 @@ export default function ApplicationPage() {
           type="button"
         >
           <RotateCcw aria-hidden="true" size={17} />
-          Retry loading
+          {text(language, 'retryLoad')}
         </button>
       </section>
     )
@@ -364,16 +396,13 @@ export default function ApplicationPage() {
     <section aria-labelledby="application-title" className="application-workspace">
       <div className="application-workspace__heading">
         <div>
-          <p className="eyebrow">A draft, at your pace</p>
-          <h1 id="application-title">Prepare your application.</h1>
-          <p>
-            Add details you choose to share. Do not enter Aadhaar, PAN,
-            passwords, PINs, or OTPs.
-          </p>
+          <p className="eyebrow">{text(language, 'draftPace')}</p>
+          <h1 id="application-title">{text(language, 'applicationTitle')}</h1>
+          <p>{text(language, 'applicationIntro')}</p>
         </div>
         <span className="draft-status">
           <span aria-hidden="true" />
-          Saved in this prototype
+          {text(language, 'savedPrototype')}
         </span>
       </div>
 
@@ -388,16 +417,15 @@ export default function ApplicationPage() {
         <section aria-labelledby="draft-fields-title" className="draft-panel">
           <div className="panel-heading">
             <div>
-              <p className="eyebrow">Savings account</p>
-              <h2 id="draft-fields-title">Your draft details</h2>
+              <p className="eyebrow">{text(language, 'savingsAccount')}</p>
+              <h2 id="draft-fields-title">{text(language, 'draftDetails')}</h2>
             </div>
             <span className="field-count">
-              {application?.missing_fields.length ?? schema.length} to complete
+              {application?.missing_fields.length ?? schema.length} {text(language, 'toComplete')}
             </span>
           </div>
           <p className="draft-panel__intro">
-            Check each detail, then select its confirmation box. Your changes
-            are saved only when you choose “Save draft”.
+            {text(language, 'draftInstructions')}
           </p>
 
           <form className="draft-form" onSubmit={saveDraft}>
@@ -408,7 +436,7 @@ export default function ApplicationPage() {
               return (
                 <div className="draft-field" key={field.id}>
                   <label htmlFor={inputId}>
-                    {field.label}
+                    {fieldLabel(language, field.id)}
                     {field.required && <span aria-label="required"> *</span>}
                   </label>
                   {field.type === 'select' ? (
@@ -417,10 +445,10 @@ export default function ApplicationPage() {
                       onChange={(event) => changeFieldValue(field.id, event.target.value)}
                       value={values[field.id] ?? ''}
                     >
-                      <option value="">Choose an account type</option>
+                      <option value="">{text(language, 'chooseAccount')}</option>
                       {(field.allowed_values ?? []).map((value) => (
                         <option key={value} value={value}>
-                          {value === 'savings' ? 'Savings account' : value}
+                          {value === 'savings' ? text(language, 'savingsOption') : value}
                         </option>
                       ))}
                     </select>
@@ -435,16 +463,18 @@ export default function ApplicationPage() {
                       value={values[field.id] ?? ''}
                     />
                   )}
-                  <p className="draft-field__description">{field.description}</p>
+                  <p className="draft-field__description">
+                    {fieldDescription(language, field.id) || field.description}
+                  </p>
                   {values[field.id] && (
                     <button
-                      aria-label={`Clear ${field.label}`}
+                      aria-label={`${text(language, 'clear')} ${fieldLabel(language, field.id)}`}
                       className="field-clear"
                       onClick={() => changeFieldValue(field.id, '')}
                       type="button"
                     >
                       <Trash2 aria-hidden="true" size={14} />
-                      Clear
+                      {text(language, 'clear')}
                     </button>
                   )}
                   {hasError && (
@@ -459,7 +489,7 @@ export default function ApplicationPage() {
                       onChange={() => toggleConfirmation(field.id)}
                       type="checkbox"
                     />
-                    <span>I have checked this detail</span>
+                    <span>{text(language, 'checkedDetail')}</span>
                     <span className={`field-state field-state--${status?.status ?? 'missing'}`}>
                       {fieldStatusLabel(field.id)}
                     </span>
@@ -469,7 +499,7 @@ export default function ApplicationPage() {
             })}
             <div className="draft-form__actions">
               <button className="welcome-primary-action" disabled={isSaving} type="submit">
-                {isSaving ? 'Saving…' : 'Save draft'}
+                {isSaving ? text(language, 'saving') : text(language, 'saveDraft')}
                 <ArrowRight aria-hidden="true" size={18} />
               </button>
               <button
@@ -478,7 +508,7 @@ export default function ApplicationPage() {
                 onClick={goToReview}
                 type="button"
               >
-                Review all details
+                {text(language, 'reviewAll')}
               </button>
             </div>
           </form>
@@ -487,16 +517,14 @@ export default function ApplicationPage() {
         <section aria-labelledby="conversation-title" className="conversation-panel">
           <div className="panel-heading">
             <div>
-              <p className="eyebrow">Conversation</p>
-              <h2 id="conversation-title">Tell us in your own words.</h2>
+              <p className="eyebrow">{text(language, 'conversation')}</p>
+              <h2 id="conversation-title">{text(language, 'conversationTitle')}</h2>
             </div>
           </div>
           <p className="conversation-panel__notice">
-            Conversation language: <strong>
+            {text(language, 'conversation')}: <strong>
               {languages.find((option) => option.code === language)?.nativeName ?? 'English'}
-            </strong>. Conversation
-            messages and current draft details are processed by the configured
-            backend AI provider. Do not enter real customer information.
+            </strong>. {text(language, 'conversationNotice')}
           </p>
           {historyError && (
             <div className="workflow-error workflow-error--compact" role="status">
@@ -509,8 +537,7 @@ export default function ApplicationPage() {
           <div aria-live="polite" aria-relevant="additions text" className="conversation-history">
             {messages.length === 0 ? (
               <p className="conversation-history__empty">
-                Start by telling FormAI what you would like to include in your
-                draft. You can also edit each field directly.
+                {text(language, 'conversationEmpty')}
               </p>
             ) : (
               messages.map((message) => (
@@ -520,7 +547,7 @@ export default function ApplicationPage() {
                   lang={languages.find((option) => option.code === message.language)?.locale}
                 >
                   <p className="message-bubble__role">
-                    {message.role === 'user' ? 'You' : 'FormAI'}
+                    {message.role === 'user' ? text(language, 'you') : 'FormAI'}
                   </p>
                   <p>{message.content}</p>
                 </article>
@@ -529,25 +556,34 @@ export default function ApplicationPage() {
             {isSending && (
               <p className="conversation-sending" role="status">
                 <LoaderCircle aria-hidden="true" className="spin" size={17} />
-                FormAI is preparing a response…
+                {text(language, 'preparingResponse')}
               </p>
             )}
             <div aria-hidden="true" ref={conversationEndRef} />
           </div>
+          {messages.some((message) => message.role === 'assistant') && (
+            <div className="speech-playback">
+              <button className="workflow-secondary-button" onClick={readLatestResponse} type="button">
+                <Volume2 aria-hidden="true" size={17} />
+                {text(language, 'readLatest')}
+              </button>
+              {speechPlaybackError && <p role="status">{speechPlaybackError}</p>}
+            </div>
+          )}
           <form className="message-form" onSubmit={submitMessage}>
             <div className="message-form__label-row">
-              <label htmlFor="conversation-message">Your message</label>
+              <label htmlFor="conversation-message">{text(language, 'yourMessage')}</label>
               <button
                 aria-label={
                   speech.state.status === 'listening'
-                    ? 'Stop recording'
+                    ? text(language, 'stopRecording')
                     : speech.state.status === 'requesting'
                       ? 'Requesting microphone permission'
                       : speech.state.status === 'processing'
                         ? 'Processing speech'
                         : speech.isSupported
-                          ? 'Start microphone'
-                          : 'Speech recognition unavailable'
+                          ? text(language, 'startMic')
+                          : text(language, 'voiceUnavailable')
                 }
                 aria-pressed={speech.state.status === 'listening'}
                 className={`message-form__microphone${speech.state.status === 'listening' ? ' is-listening' : ''}`}
@@ -565,7 +601,7 @@ export default function ApplicationPage() {
                 {speech.state.status === 'listening' ? (
                   <>
                     <span aria-hidden="true" className="recording-indicator" />
-                    Stop recording
+                    {text(language, 'stopRecording')}
                   </>
                 ) : (
                   <>
@@ -576,16 +612,16 @@ export default function ApplicationPage() {
                       <Mic aria-hidden="true" size={17} />
                     )}
                     {speech.state.status === 'requesting'
-                      ? 'Allow microphone'
+                      ? text(language, 'requestMic')
                       : speech.state.status === 'processing'
-                        ? 'Processing…'
+                        ? text(language, 'processing')
                         : speech.state.status === 'unsupported'
-                          ? 'Voice unavailable'
+                          ? text(language, 'voiceUnavailable')
                           : speech.state.status === 'error'
-                            ? 'Try microphone again'
+                            ? text(language, 'tryMic')
                             : speech.state.status === 'transcript'
-                              ? 'Record another message'
-                              : 'Start microphone'}
+                              ? text(language, 'recordAnother')
+                              : text(language, 'startMic')}
                   </>
                 )}
               </button>
@@ -597,7 +633,7 @@ export default function ApplicationPage() {
               maxLength={4000}
               onChange={(event) => setMessageText(event.target.value)}
               onKeyDown={handleMessageKeyDown}
-              placeholder="Write a message for FormAI."
+              placeholder={text(language, 'writeMessage')}
               rows={3}
               disabled={isSending || speechActive}
               value={messageText}
@@ -616,7 +652,7 @@ export default function ApplicationPage() {
                 onClick={cancelSpeech}
                 type="button"
               >
-                Cancel listening
+                {text(language, 'cancelRecording')}
               </button>
             )}
             {speech.state.status === 'error' &&
@@ -627,14 +663,11 @@ export default function ApplicationPage() {
                   onClick={startSpeech}
                   type="button"
                 >
-                  Retry speech recognition
+                  {text(language, 'retrySpeech')}
                 </button>
               )}
             <p className="message-form__hint">
-              Speech recognition may use browser or platform speech services.
-              FormAI does not store audio. Only the transcript you choose to send
-              enters this conversation. Do not share Aadhaar, PAN, OTPs,
-              passwords, PINs, or banking credentials.
+              {text(language, 'speechPrivacy')}
             </p>
             <button
               className="message-form__send"
@@ -642,7 +675,7 @@ export default function ApplicationPage() {
               type="submit"
             >
               <Send aria-hidden="true" size={17} />
-              {isSending ? 'Sending…' : 'Send message'}
+              {isSending ? text(language, 'sending') : text(language, 'sendMessage')}
             </button>
           </form>
         </section>
@@ -650,16 +683,15 @@ export default function ApplicationPage() {
 
       <div className="session-controls">
         <p>
-          You can remove your conversation and draft by withdrawing consent, or
-          delete this entire session.
+          {text(language, 'sessionPrivacy')}
         </p>
         <div>
           <button className="text-action" onClick={withdraw} type="button">
-            Withdraw consent and clear my draft
+            {text(language, 'withdrawClear')}
           </button>
           <button className="text-action" onClick={resetSession} type="button">
             <RotateCcw aria-hidden="true" size={15} />
-            Delete session
+            {text(language, 'deleteSession')}
           </button>
         </div>
       </div>

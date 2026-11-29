@@ -1448,6 +1448,24 @@ h1 {
   box-shadow: 0 8px 26px rgb(16 36 58 / 4%);
 }
 
+.conversation-panel {
+  order: -1;
+}
+
+.speech-playback {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 12px;
+}
+
+.speech-playback p {
+  margin: 0;
+  color: #8a3026;
+  font-size: 0.8rem;
+}
+
 .panel-heading {
   display: flex;
   align-items: flex-start;
@@ -1744,7 +1762,7 @@ h1 {
 .message-form__microphone,
 .message-form__send {
   display: inline-flex;
-  min-height: 41px;
+  min-height: 48px;
   align-items: center;
   justify-content: center;
   gap: 7px;
@@ -1754,7 +1772,7 @@ h1 {
   background: #fff;
   color: var(--color-navy-900);
   cursor: pointer;
-  font-size: 0.72rem;
+  font-size: 0.85rem;
   font-weight: 700;
 }
 

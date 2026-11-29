@@ -6,6 +6,7 @@ import pytest
 from pydantic import ValidationError
 
 from app.core.config import Settings
+from app.providers.llm.demo import DemoConversationProvider
 from app.providers.llm.groq import GroqProvider, GroqProviderError
 from app.providers.llm.provider_factory import create_llm_provider
 
@@ -29,7 +30,10 @@ def test_groq_defaults_are_configurable_and_api_key_is_secret() -> None:
     assert config.llm_base_url == "https://api.groq.com/openai/v1"
     assert config.llm_timeout_seconds == 30
     assert not config.has_llm_api_key
-    assert create_llm_provider(config) is None
+    assert isinstance(create_llm_provider(config), DemoConversationProvider)
+    assert create_llm_provider(
+        Settings(_env_file=None, llm_provider="none")
+    ) is None
 
     configured = Settings(_env_file=None, llm_api_key="test-groq-key")
     assert configured.has_llm_api_key

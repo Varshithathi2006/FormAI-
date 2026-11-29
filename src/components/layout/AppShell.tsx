@@ -1,14 +1,17 @@
 import { Link, Outlet, useLocation } from 'react-router-dom'
 import { applicationStages } from '../../constants/applicationStages'
+import { text } from '../../constants/copy'
+import { useExperience } from '../../context/ExperienceContext'
 import Brand from '../common/Brand'
 
 export default function AppShell() {
   const { pathname } = useLocation()
+  const { language } = useExperience()
 
   return (
     <>
       <a className="skip-link" href="#main-content">
-        Skip to main content
+        {text(language, 'skip')}
       </a>
       <div className="app-shell">
         <header className="site-header">
@@ -16,13 +19,13 @@ export default function AppShell() {
             <Brand />
             <p className="prototype-label">
               <span aria-hidden="true" className="prototype-label__dot" />
-              Banking accessibility prototype
+              {text(language, 'prototype')}
             </p>
           </div>
         </header>
 
         {pathname !== '/' && (
-          <nav aria-label="Screen preview navigation" className="stage-nav">
+          <nav aria-label={text(language, 'stageNavigation')} className="stage-nav">
             <ol className="stage-nav__list">
               {applicationStages.map((stage, index) => {
                 const isCurrent = stage.path === pathname
@@ -37,7 +40,13 @@ export default function AppShell() {
                       <span aria-hidden="true" className="stage-nav__number">
                         {index + 1}
                       </span>
-                      <span>{stage.label}</span>
+                      <span>
+                        {stage.path === '/' ? text(language, 'stageWelcome')
+                          : stage.path === '/consent' ? text(language, 'stageConsent')
+                            : stage.path === '/application' ? text(language, 'stageApplication')
+                              : stage.path === '/review' ? text(language, 'stageReview')
+                                : text(language, 'stageCompletion')}
+                      </span>
                     </Link>
                   </li>
                 )
@@ -51,8 +60,8 @@ export default function AppShell() {
         </main>
 
         <footer className="site-footer">
-          <p>Designed for clarity, dignity, and access.</p>
-          <p>FormAI is a prototype. No application is submitted.</p>
+          <p>{text(language, 'footerAccess')}</p>
+          <p>{text(language, 'footerPrototype')}</p>
         </footer>
       </div>
     </>

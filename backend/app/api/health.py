@@ -3,6 +3,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.api.dependencies import get_db
+from app.providers.llm.demo import DemoConversationProvider
 from app.providers.llm.groq import GroqProvider
 
 router = APIRouter(tags=["health"])
@@ -22,6 +23,8 @@ def health(request: Request, db: Session = Depends(get_db)) -> dict[str, str]:
         if provider is None
         else "configured"
         if isinstance(provider, GroqProvider)
+        else "demo"
+        if isinstance(provider, DemoConversationProvider)
         else "available"
     )
     return {

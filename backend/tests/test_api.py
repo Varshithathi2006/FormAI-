@@ -4,6 +4,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 
 from app.models.application import ApplicationDraft
+from app.models.session import ApplicationSession
 from app.models.session_credential import SessionCredential
 
 SAVINGS_DRAFT = {
@@ -189,6 +190,53 @@ def test_message_provider_is_not_faked_when_unconfigured(tmp_path) -> None:
     assert "was not submitted" in response.json()["detail"]["message"]
 
 
+def test_keyless_default_provider_supports_hindi_confirmation_flow(tmp_path) -> None:
+    from app.core.config import Settings
+    from app.main import create_app
+    from fastapi.testclient import TestClient
+
+    config = Settings(
+        _env_file=None,
+        database_url=f"sqlite:///{(tmp_path / 'keyless-demo.sqlite').as_posix()}",
+        cors_origins="http://localhost:5173",
+        llm_provider="groq",
+        llm_api_key="",
+    )
+    application = create_app(config)
+    with TestClient(application) as test_client:
+        csrf = test_client.get("/api/csrf").json()["csrf_token"]
+        headers = {"X-CSRF-Token": csrf}
+        created = test_client.post(
+            "/api/sessions",
+            json={"selected_language": "hi"},
+            headers=headers,
+        )
+        session_id = created.json()["id"]
+        test_client.post(
+            f"/api/sessions/{session_id}/consent",
+            json={"consent_given": True},
+            headers=headers,
+        )
+        first = test_client.post(
+            f"/api/sessions/{session_id}/messages",
+            json={"content": "मेरा नाम डेमो किसान है"},
+            headers=headers,
+        )
+        confirmation = test_client.post(
+            f"/api/sessions/{session_id}/messages",
+            json={"content": "हाँ"},
+            headers=headers,
+        )
+
+    assert first.status_code == 200
+    assert first.json()["extracted_values"]["full_name"] == "डेमो किसान"
+    assert "क्या यह सही है?" in first.json()["assistant_response"]
+    assert confirmation.status_code == 200
+    assert confirmation.json()["application"]["confirmed_fields"] == ["full_name"]
+    assert "जन्मतिथि" in confirmation.json()["next_question"]
+    assert application.state.conversation_provider.mode == "demo"
+
+
 def test_application_patch_schema_validation_and_approval(
     client: TestClient,
     consented_session: str,
@@ -311,6 +359,51 @@ def test_pdf_requires_approval_then_returns_downloadable_pdf(
     assert pdf.headers["content-type"] == "application/pdf"
     assert pdf.content.startswith(b"%PDF")
     assert pdf.headers["cache-control"] == "no-store"
+
+
+def test_pdf_embeds_a_script_font_for_tamil_values(
+    client: TestClient,
+    consented_session: str,
+) -> None:
+    from pathlib import Path
+    import pytest
+
+    font_available = (
+        Path("/usr/share/fonts/truetype/noto/NotoSansTamil-Regular.ttf").is_file()
+        or Path("C:/Windows/Fonts/Nirmala.ttc").is_file()
+    )
+    if not font_available:
+        pytest.skip("A Tamil-capable system font is not installed.")
+
+    with client.app.state.session_factory() as db:
+        session = db.get(ApplicationSession, consented_session)
+        assert session is not None
+        session.selected_language = "ta"
+        db.commit()
+
+    application_data = {
+        **SAVINGS_DRAFT,
+        "full_name": "மாதிரி பயனர்",
+    }
+    saved = client.patch(
+        f"/api/sessions/{consented_session}/application",
+        json={
+            "data": application_data,
+            "confirmed_fields": list(application_data),
+        },
+    )
+    assert saved.status_code == 200
+    approved = client.post(
+        f"/api/sessions/{consented_session}/application/approve",
+        json={"confirmation": True},
+    )
+    assert approved.status_code == 200
+
+    pdf = client.post(f"/api/sessions/{consented_session}/documents/pdf")
+
+    assert pdf.status_code == 200
+    assert b"[Text not supported by the local PDF font]" not in pdf.content
+    assert b"/FontFile2" in pdf.content
 
 
 def test_session_reset_cascades_and_makes_session_unavailable(

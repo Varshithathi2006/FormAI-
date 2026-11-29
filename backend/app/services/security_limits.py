@@ -121,46 +121,48 @@ def reserve_conversation_capacity(
     session_turn_limit: int,
     global_call_limit: int,
     global_period_seconds: int,
+    count_global_calls: bool = True,
 ) -> tuple[str | None, int]:
     now = int(time())
-    global_insert = _insert_for_dialect(db, LLMUsageCounter).values(
-        counter_id="global",
-        window_started_at=now,
-        call_count=1,
-    )
-    global_expired = (
-        LLMUsageCounter.window_started_at <= now - global_period_seconds
-    )
-    global_statement = global_insert.on_conflict_do_update(
-        index_elements=[LLMUsageCounter.counter_id],
-        set_={
-            "window_started_at": case(
-                (global_expired, now),
-                else_=LLMUsageCounter.window_started_at,
+    if count_global_calls:
+        global_insert = _insert_for_dialect(db, LLMUsageCounter).values(
+            counter_id="global",
+            window_started_at=now,
+            call_count=1,
+        )
+        global_expired = (
+            LLMUsageCounter.window_started_at <= now - global_period_seconds
+        )
+        global_statement = global_insert.on_conflict_do_update(
+            index_elements=[LLMUsageCounter.counter_id],
+            set_={
+                "window_started_at": case(
+                    (global_expired, now),
+                    else_=LLMUsageCounter.window_started_at,
+                ),
+                "call_count": case(
+                    (global_expired, 1),
+                    else_=LLMUsageCounter.call_count + 1,
+                ),
+            },
+            where=or_(
+                global_expired,
+                LLMUsageCounter.call_count < global_call_limit,
             ),
-            "call_count": case(
-                (global_expired, 1),
-                else_=LLMUsageCounter.call_count + 1,
-            ),
-        },
-        where=or_(
-            global_expired,
-            LLMUsageCounter.call_count < global_call_limit,
-        ),
-    )
-    global_result = db.execute(global_statement)
-    if global_result.rowcount != 1:
-        window_start = db.scalar(
-            select(LLMUsageCounter.window_started_at).where(
-                LLMUsageCounter.counter_id == "global"
+        )
+        global_result = db.execute(global_statement)
+        if global_result.rowcount != 1:
+            window_start = db.scalar(
+                select(LLMUsageCounter.window_started_at).where(
+                    LLMUsageCounter.counter_id == "global"
+                )
             )
-        )
-        db.rollback()
-        retry_after = max(
-            1,
-            ceil((window_start or now) + global_period_seconds - now),
-        )
-        return "global_budget", retry_after
+            db.rollback()
+            retry_after = max(
+                1,
+                ceil((window_start or now) + global_period_seconds - now),
+            )
+            return "global_budget", retry_after
 
     session_insert = _insert_for_dialect(db, SessionTurnQuota).values(
         session_id=session_id,
@@ -175,8 +177,10 @@ def reserve_conversation_capacity(
         },
         where=SessionTurnQuota.turn_count < session_turn_limit,
     )
-    session_result = db.execute(session_statement)
-    if session_result.rowcount != 1:
+    session_result = db.execute(
+        session_statement.returning(SessionTurnQuota.session_id)
+    )
+    if session_result.scalar_one_or_none() is None:
         db.rollback()
         return "session_turn_quota", 0
 

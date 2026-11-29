@@ -12,10 +12,10 @@ React routes and accessible UI
 FastAPI routes
   ├─ session and consent services
   ├─ centralized savings-account field schema and validation
-  ├─ conversation service → provider interface → unconfigured by default
+  ├─ conversation service → Groq (optional) or deterministic keyless demo
   └─ approved-draft PDF service
         ▼
-SQLAlchemy models → SQLite (local development)
+SQLAlchemy models → SQLite (manual local development) or PostgreSQL (Compose)
 ```
 
 ## Frontend
@@ -56,7 +56,9 @@ Tables:
   reset deletes the credential with the session, and withdrawal revokes it.
 
 The session cookie does not represent a named user or organization. There is no
-login/identity system or rate limiting.
+login/identity system. Session creation and conversation requests have
+database-backed IP/session limits and a separate global Groq-call budget;
+deterministic demo turns do not consume the external-provider budget.
 
 The backend form definition is published by the application schema endpoint.
 The frontend consumes that endpoint rather than maintaining a second field
@@ -70,9 +72,13 @@ the OpenAI-compatible Chat Completions API for a response and structured field
 extraction. Provider, model, base URL, timeout, and key are loaded from
 `backend/.env`; the default model is `openai/gpt-oss-20b`. The key is held as a
 secret backend setting and is never returned by the API or written to
-application logs. If the key is blank, the app starts without an active
-provider and conversation requests return HTTP 503 before saving the message.
-`FORM_AI_LLM_PROVIDER=none` explicitly disables the provider.
+application logs. With the default `groq` provider and a blank key, the app
+selects a deterministic, rule-based demo provider. It asks for one field at a
+time, supports a limited set of explicit phrases and formats, and requests a
+spoken confirmation before accepting extracted values. It is not a language
+model and does not have general-purpose language understanding. The health
+endpoint reports this provider as `demo`. `FORM_AI_LLM_PROVIDER=none` explicitly
+disables conversation assistance.
 
 Run `python -m app.providers.llm.check_connection` from the backend directory
 to send a minimal test prompt and check the configured Groq connection without
@@ -80,9 +86,18 @@ printing the key. When configured, conversation messages and the current
 application context are sent to Groq; the local prototype must not be used
 with real customer data.
 
-No rule-based or example response is passed off as AI. The welcome page's
-conversation visual remains labeled sample content and is not connected to
-application data.
+The demo is labeled as a deterministic keyless mode; it is never passed off as
+AI. The welcome page's conversation visual remains labeled sample content and
+is not connected to application data.
+
+## Local Compose deployment
+
+`docker compose up` builds and launches PostgreSQL, the backend, and the Vite
+production bundle served by Nginx. Nginx serves the single-origin frontend and
+proxies `/api/*` to FastAPI. The local database is persisted in the
+`formai-postgres` named volume. Compose installs Noto core fonts and HarfBuzz
+support so generated PDFs can embed fonts and shape Hindi, Tamil, Malayalam,
+and Telugu text. The application does not send audio to the backend.
 
 ## Speech
 

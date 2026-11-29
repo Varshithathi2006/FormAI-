@@ -56,17 +56,19 @@ support is inconsistent: it is commonly available in some Chromium-based
 browsers, but browser versions and platform policies differ; FormAI does not
 guarantee support based on a browser name. Runtime feature detection is
 authoritative; if the API is missing, the microphone control is unavailable
-and typing remains available. English (`en-IN`), Hindi (`hi-IN`), Marathi
-(`mr-IN`), Tamil (`ta-IN`), Telugu (`te-IN`), and Kannada (`kn-IN`) locales are
-passed to the browser speech service when selected. The service may not accept
-all locales, and availability can vary by device; a failed/unsupported locale
-is reported to the user. Typing remains available as a fallback.
+and typing remains available. English (`en-IN`), Tamil (`ta-IN`), Hindi
+(`hi-IN`), Malayalam (`ml-IN`), and Telugu (`te-IN`) are the prioritized
+locales passed to the browser speech service. The service may not accept all
+locales, and availability can vary by device; a failed/unsupported locale is
+reported to the user. Typing remains available as a fallback.
 
 Typed text, and a transcript only after the user sends it, plus current
 application context are sent to Groq only after a Groq API key is configured in
 the backend `.env` file. The API key remains on the backend and is never sent
-to the browser. Without a configured key, the API returns 503 and does not
-persist a submitted message.
+to the browser. Without a configured key, the local deterministic demo provider
+handles only its supported guided field-collection flow. It is not AI and does
+not have general-purpose language understanding. Set
+`FORM_AI_LLM_PROVIDER=none` to disable conversation processing.
 
 ## Logs and third parties
 

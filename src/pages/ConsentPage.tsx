@@ -1,16 +1,19 @@
 import { useState } from 'react'
 import { ArrowLeft, ArrowRight, Info, ShieldCheck } from 'lucide-react'
 import { Link, Navigate, useNavigate } from 'react-router-dom'
+import { text } from '../constants/copy'
+import { useExperience } from '../context/ExperienceContext'
 import { useSession } from '../context/SessionContext'
 
 export default function ConsentPage() {
   const navigate = useNavigate()
+  const { language } = useExperience()
   const { session, isRestoring, error, beginWithConsent, clearError } = useSession()
   const [accepted, setAccepted] = useState(false)
   const [isStarting, setIsStarting] = useState(false)
 
   if (isRestoring) {
-    return <p className="workflow-status">Checking for a saved session…</p>
+    return <p className="workflow-status">{text(language, 'loadingSession')}</p>
   }
   if (session?.consent_status === 'granted') {
     return <Navigate to="/application" replace />
@@ -36,13 +39,12 @@ export default function ConsentPage() {
     <section aria-labelledby="consent-title" className="workflow-page">
       <Link className="workflow-back-link" to="/">
         <ArrowLeft aria-hidden="true" size={18} />
-        Back to welcome
+        {text(language, 'backWelcome')}
       </Link>
-      <p className="eyebrow">Before we begin</p>
-      <h1 id="consent-title">Your information stays in your control.</h1>
+      <p className="eyebrow">{text(language, 'beforeBegin')}</p>
+      <h1 id="consent-title">{text(language, 'consentTitle')}</h1>
       <p className="workflow-page__intro">
-        Please read this before choosing whether to continue. FormAI is a
-        prototype to help prepare a savings-account draft.
+        {text(language, 'consentIntro')}
       </p>
 
       <div className="consent-notice">
@@ -50,15 +52,15 @@ export default function ConsentPage() {
           <Info size={20} />
         </span>
         <div>
-          <h2>What this prototype does—and does not do</h2>
+          <h2>{text(language, 'consentWhat')}</h2>
           <ul>
-            <li>It does not open a bank account or send an application to a bank.</li>
-            <li>It does not verify your identity.</li>
-            <li>Never share Aadhaar, PAN, passwords, PINs, or OTPs here.</li>
-            <li>Information you enter is saved in this local prototype until you reset the session.</li>
-            <li>If Groq is configured by the developer, your conversation and current draft details are sent to Groq to prepare responses. Do not enter real customer information.</li>
-            <li>Voice input is optional. If you choose to use it, your browser or platform speech service may process microphone audio. FormAI does not store or upload audio; only a transcript you review and choose to send enters the conversation. You can type instead.</li>
-            <li>You may withdraw consent; the prototype will clear your draft and conversation.</li>
+            <li>{text(language, 'consentBullet1')}</li>
+            <li>{text(language, 'consentBullet2')}</li>
+            <li>{text(language, 'consentBullet3')}</li>
+            <li>{text(language, 'consentBullet4')}</li>
+            <li>{text(language, 'consentBullet5')}</li>
+            <li>{text(language, 'consentBullet6')}</li>
+            <li>{text(language, 'consentBullet7')}</li>
           </ul>
         </div>
       </div>
@@ -72,7 +74,7 @@ export default function ConsentPage() {
             onClick={continueWithConsent}
             type="button"
           >
-            Retry
+            {text(language, 'retry')}
           </button>
         </div>
       )}
@@ -87,8 +89,7 @@ export default function ConsentPage() {
           type="checkbox"
         />
         <span>
-          I have read this notice and agree to use this prototype to prepare a
-          draft.
+          {text(language, 'agreeText')}
         </span>
       </label>
 
@@ -100,16 +101,15 @@ export default function ConsentPage() {
           type="button"
         >
           <ShieldCheck aria-hidden="true" size={20} />
-          {isStarting ? 'Starting…' : 'I agree and continue'}
+          {isStarting ? text(language, 'starting') : text(language, 'agreeContinue')}
           <ArrowRight aria-hidden="true" size={18} />
         </button>
         <Link className="workflow-secondary-link" to="/">
-          No, return to welcome
+          {text(language, 'decline')}
         </Link>
       </div>
       <p className="workflow-privacy-footnote">
-        You may change your mind later using “Withdraw consent and clear my
-        draft”.
+        {text(language, 'withdrawFoot')}
       </p>
     </section>
   )
