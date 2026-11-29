@@ -12,12 +12,11 @@ correct the information before approving a local draft.
 > banking information.
 >
 > **Public deployment notice:** FormAI remains a hackathon prototype and is
-> **not ready for public deployment**. The backend now has gateway-secret
-> authentication, bounded request bodies, persistent rate limits, per-session
-> turn quotas, and a global provider-call budget. The Cloudflare Pages gateway,
-> PostgreSQL migration, backup/retention operations, and provider cost controls
-> are not yet configured or verified. Do not expose the backend directly or
-> use real customer data.
+> **not yet deployed or verified for public use**. A Cloudflare Pages gateway
+> and Render/PostgreSQL deployment configuration are prepared locally, but
+> provider resources, edge secrets/rules, backups, retention operations, and
+> provider cost controls are not yet configured or verified. Do not expose the
+> backend directly or use real customer data.
 
 ## The problem
 
@@ -63,8 +62,8 @@ live AI response or extracted application data.
 
 - **Frontend:** React, TypeScript, Vite, Tailwind CSS, React Router, Lucide,
   Vitest, and Testing Library.
-- **Backend:** Python, FastAPI, Pydantic, SQLAlchemy, and SQLite for local
-  development.
+- **Backend:** Python, FastAPI, Pydantic, SQLAlchemy, SQLite for local
+  development, and PostgreSQL for the prepared Render deployment.
 - **AI provider:** Provider-neutral interface with configurable Groq
   integration using the OpenAI-compatible API.
 - **Speech:** Browser-native Web Speech API when available; no audio upload or
@@ -73,19 +72,19 @@ live AI response or extracted application data.
 ## Architecture overview
 
 ```text
-React application
-  ├─ Accessible pages and shared experience/session state
-  ├─ Typed API services ───────────────┐
-  └─ Browser speech adapter            │
-                                       ▼
-                              FastAPI /api routes
-                                ├─ Session, consent, CSRF
-                                ├─ Conversation + provider interface → Groq (optional)
-                                ├─ Application schema and validation
-                                └─ Approved local PDF draft
-                                       │
-                                       ▼
-                              SQLAlchemy → SQLite
+User's browser
+  └─ Cloudflare Pages (HTTPS)
+       ├─ React app: accessible forms, session state, and speech adapter
+       └─ Typed API services → Pages Function /api/*
+                                (server-only gateway secret)
+                                  └─ FastAPI on Render
+                                       ├─ Sessions, consent, CSRF, abuse controls
+                                       ├─ Conversation → Groq (optional)
+                                       ├─ Application validation
+                                       └─ Approved PDF draft
+                                              │
+                                              ▼
+                                        SQLAlchemy → PostgreSQL
 ```
 
 The frontend uses `VITE_API_BASE_URL` for the public API base URL; its default

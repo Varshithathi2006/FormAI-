@@ -71,6 +71,9 @@ user_uploads/
 .env.*
 !.env.example
 !backend/.env.example
+.dev.vars
+.dev.vars.*
+.wrangler/
 .envrc
 *.pem
 *.p12

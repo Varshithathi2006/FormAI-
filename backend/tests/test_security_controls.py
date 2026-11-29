@@ -77,10 +77,10 @@ def test_production_gateway_secret_is_required_and_compared_without_detail(
 ) -> None:
     config = create_config(
         tmp_path / "gateway.sqlite",
-        environment="production",
         session_cookie_secure=True,
         gateway_secret="server-only-secret-with-at-least-32-characters",
     )
+    config = config.model_copy(update={"environment": "production"})
     with TestClient(create_app(config)) as client:
         missing = client.get("/api/health")
         incorrect = client.get(

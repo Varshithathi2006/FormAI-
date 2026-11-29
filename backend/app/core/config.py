@@ -1,6 +1,7 @@
 import ipaddress
 from pathlib import Path
 from typing import Literal
+from urllib.parse import urlsplit
 
 from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -68,6 +69,35 @@ class Settings(BaseSettings):
             raise ValueError(
                 "Production requires a gateway secret of at least 32 characters."
             )
+        if self.environment == "production":
+            database_scheme = urlsplit(self.database_url).scheme
+            if database_scheme not in {
+                "postgres",
+                "postgresql",
+                "postgresql+psycopg",
+            }:
+                raise ValueError("Production requires a PostgreSQL database URL.")
+
+            for origin in self.allowed_origins:
+                parsed_origin = urlsplit(origin)
+                try:
+                    parsed_origin.port
+                except ValueError as error:
+                    raise ValueError(
+                        "Production CORS origins must be exact HTTPS origins."
+                    ) from error
+                if (
+                    parsed_origin.scheme != "https"
+                    or not parsed_origin.hostname
+                    or parsed_origin.path
+                    or parsed_origin.query
+                    or parsed_origin.fragment
+                    or parsed_origin.username
+                    or parsed_origin.password
+                ):
+                    raise ValueError(
+                        "Production CORS origins must be exact HTTPS origins."
+                    )
         if (
             self.environment == "production"
             and self.llm_provider.lower() == "groq"

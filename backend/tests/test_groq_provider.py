@@ -10,6 +10,18 @@ from app.providers.llm.groq import GroqProvider, GroqProviderError
 from app.providers.llm.provider_factory import create_llm_provider
 
 
+def production_settings(**overrides) -> Settings:
+    values = {
+        "environment": "production",
+        "database_url": "postgresql://formai:placeholder@localhost/formai",
+        "cors_origins": "",
+        "session_cookie_secure": True,
+        "gateway_secret": "test-gateway-secret-with-at-least-32-characters",
+    }
+    values.update(overrides)
+    return Settings(_env_file=None, **values)
+
+
 def test_groq_defaults_are_configurable_and_api_key_is_secret() -> None:
     config = Settings(_env_file=None)
     assert config.llm_provider == "groq"
@@ -29,13 +41,25 @@ def test_production_requires_secure_session_cookies() -> None:
     with pytest.raises(ValidationError, match="Production requires secure session cookies"):
         Settings(_env_file=None, environment="production")
 
-    secure = Settings(
-        _env_file=None,
-        environment="production",
-        session_cookie_secure=True,
-        gateway_secret="test-gateway-secret-with-at-least-32-characters",
-    )
+    secure = production_settings()
     assert secure.session_cookie_secure
+
+
+def test_production_requires_postgresql_and_exact_https_cors_origins() -> None:
+    with pytest.raises(ValidationError, match="requires a PostgreSQL database URL"):
+        production_settings(database_url="sqlite:///./formai.db")
+
+    with pytest.raises(ValidationError, match="exact HTTPS origins"):
+        production_settings(cors_origins="*")
+
+    with pytest.raises(ValidationError, match="exact HTTPS origins"):
+        production_settings(cors_origins="http://formai.example")
+
+    with pytest.raises(ValidationError, match="exact HTTPS origins"):
+        production_settings(cors_origins="https://formai.example:invalid")
+
+    configured = production_settings(cors_origins="https://formai.example")
+    assert configured.allowed_origins == ["https://formai.example"]
 
 
 def test_production_groq_requires_explicit_public_api_limits_acknowledgement() -> None:
@@ -43,29 +67,15 @@ def test_production_groq_requires_explicit_public_api_limits_acknowledgement() -
         ValidationError,
         match="Production Groq access requires verified public API abuse controls",
     ):
-        Settings(
-            _env_file=None,
-            environment="production",
-            session_cookie_secure=True,
-            gateway_secret="test-gateway-secret-with-at-least-32-characters",
-            llm_api_key="test-groq-key",
-        )
+        production_settings(llm_api_key="test-groq-key")
 
-    restricted = Settings(
-        _env_file=None,
-        environment="production",
-        session_cookie_secure=True,
-        gateway_secret="test-gateway-secret-with-at-least-32-characters",
+    restricted = production_settings(
         llm_provider="none",
         llm_api_key="test-groq-key",
     )
     assert restricted.llm_provider == "none"
 
-    enabled_after_controls = Settings(
-        _env_file=None,
-        environment="production",
-        session_cookie_secure=True,
-        gateway_secret="test-gateway-secret-with-at-least-32-characters",
+    enabled_after_controls = production_settings(
         public_api_limits_configured=True,
         llm_api_key="test-groq-key",
     )

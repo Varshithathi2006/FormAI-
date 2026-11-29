@@ -6,6 +6,7 @@ from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy import text
 
 from app.api import applications, conversations, documents, health, sessions
 from app.core.config import Settings, settings
@@ -39,7 +40,12 @@ def create_app(
             database_file = app_config.database_url.removeprefix("sqlite:///")
             if database_file != ":memory:" and not database_file.startswith("file:"):
                 Path(database_file).parent.mkdir(parents=True, exist_ok=True)
-        Base.metadata.create_all(bind=engine)
+        with engine.begin() as connection:
+            if connection.dialect.name == "postgresql":
+                connection.execute(
+                    text("SELECT pg_advisory_xact_lock(731205418269)")
+                )
+            Base.metadata.create_all(bind=connection)
         yield
         engine.dispose()
 

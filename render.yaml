@@ -1,0 +1,65 @@
+services:
+  - type: web
+    name: formai-api
+    runtime: python
+    rootDir: backend
+    region: oregon
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /healthz
+    autoDeployTrigger: 'off'
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.14.10
+      - key: FORM_AI_ENVIRONMENT
+        value: production
+      - key: FORM_AI_DATABASE_URL
+        fromDatabase:
+          name: formai-postgres
+          property: connectionString
+      - key: FORM_AI_CORS_ORIGINS
+        value: ''
+      - key: FORM_AI_SESSION_COOKIE_SECURE
+        value: 'true'
+      - key: FORM_AI_SESSION_COOKIE_SAMESITE
+        value: lax
+      - key: FORM_AI_GATEWAY_SECRET
+        generateValue: true
+      - key: FORM_AI_MAX_REQUEST_BODY_BYTES
+        value: '65536'
+      - key: FORM_AI_TRUSTED_PROXY_IPS
+        value: ''
+      - key: FORM_AI_SESSION_CREATION_RATE_LIMIT
+        value: '10'
+      - key: FORM_AI_SESSION_CREATION_RATE_WINDOW_SECONDS
+        value: '3600'
+      - key: FORM_AI_CONVERSATION_IP_RATE_LIMIT
+        value: '30'
+      - key: FORM_AI_CONVERSATION_SESSION_RATE_LIMIT
+        value: '20'
+      - key: FORM_AI_CONVERSATION_RATE_WINDOW_SECONDS
+        value: '600'
+      - key: FORM_AI_SESSION_MAX_CONVERSATION_TURNS
+        value: '50'
+      - key: FORM_AI_GLOBAL_LLM_CALL_LIMIT
+        value: '200'
+      - key: FORM_AI_GLOBAL_LLM_PERIOD_SECONDS
+        value: '86400'
+      - key: FORM_AI_LLM_ENABLED
+        value: 'false'
+      - key: FORM_AI_PUBLIC_API_LIMITS_CONFIGURED
+        value: 'false'
+      - key: FORM_AI_LLM_PROVIDER
+        value: groq
+      - key: FORM_AI_LLM_API_KEY
+        sync: false
+
+databases:
+  - name: formai-postgres
+    databaseName: formai
+    user: formai
+    plan: 0.1c-256mb
+    diskSizeGB: 1
+    region: oregon
+    ipAllowList: []

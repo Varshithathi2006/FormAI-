@@ -1,8 +1,8 @@
 # FormAI deployment preparation
 
-This document describes the local implementation and remaining deployment
-requirements. No hosting provider has been configured and no deployment has
-been performed.
+This document describes the backend deployment configuration and remaining
+deployment requirements. A Render Blueprint is prepared in `render.yaml`, but
+no hosting provider has been configured and no deployment has been performed.
 
 ## Readiness boundary
 
@@ -15,15 +15,16 @@ to synthetic data; this is not a production banking service.
 
 **The backend is not ready for unrestricted public deployment.** The controls
 below are backend protections, not a substitute for the planned Cloudflare
-gateway, edge configuration, PostgreSQL migration, monitoring, and verified
+gateway, edge configuration, database migrations, monitoring, and verified
 restore/retention operations. The public API must not be reachable directly
 from the internet.
 
-## Selected public-demo architecture (not yet implemented)
+## Selected public-demo architecture
 
 The selected target is Cloudflare Pages for the static frontend and same-origin
 Pages Function gateway, Render for FastAPI and managed PostgreSQL, and Groq
-called only by the backend. None of these services has been configured:
+called only by the backend. The Render Blueprint is prepared, but none of these
+services has been configured:
 
 ```text
 Public browser
@@ -64,17 +65,32 @@ it does **not** calculate tokens, dollars, or enforce Groq billing limits.
 Provider-side spend alerts/limits and an operator response procedure remain
 separate requirements.
 
-SQLite uses a busy timeout to tolerate brief write contention, but SQLite is
-not the recommended multi-instance production database. The upsert-based
-counters are compatible with SQLite and PostgreSQL; PostgreSQL migration,
-schema migration tooling, backups, and tested restore are still required.
+SQLite uses a busy timeout to tolerate brief write contention and is for local
+development only. Production settings reject SQLite. The backend supports
+PostgreSQL using psycopg 3; Render's `postgres://` and standard
+`postgresql://` connection strings are normalized to SQLAlchemy's psycopg
+driver URL. The upsert-based counters use PostgreSQL's native atomic upserts.
+PostgreSQL connectivity and DDL are covered by offline compatibility tests,
+but no live Render/PostgreSQL connection has been tested.
 
-The Cloudflare Pages Function is not implemented yet. It must remove any
-client-supplied `X-FormAI-Gateway-Secret` header, then overwrite it with its
-own value from a server-side secret. Keep the Render origin protected by that
-check, configure Cloudflare rate/body rules as an additional layer, and verify
-direct-origin requests fail. Production requires the gateway secret even if
-the LLM is off.
+The same-origin Cloudflare Pages Function is implemented at
+`functions/api/[[path]].js`. It validates an HTTPS backend origin, fails closed
+if gateway configuration is missing, removes any client-supplied
+`X-FormAI-Gateway-Secret` and client-forwarded IP headers, then injects its
+server-side gateway secret. It preserves session cookies and CSRF headers,
+enforces a 64 KiB request-body cap, avoids caching API responses, and returns
+generic errors if the backend cannot be reached. The function and static
+security headers have automated tests, but are not yet deployed or verified
+against a live Render origin.
+
+Set `FORM_AI_BACKEND_URL` to the Render service's HTTPS origin and
+`FORM_AI_GATEWAY_SECRET` to the generated secret in Cloudflare Pages
+environment settings. Store the latter as a Pages secret, never in Wrangler
+vars, browser code, or a `VITE_*` setting. Configure production and preview
+environments deliberately; do not enable public previews with production
+secrets. Keep the Render origin protected by the backend check, configure
+Cloudflare rate/body rules as an additional layer, and verify direct-origin
+requests fail. Production requires the gateway secret even if the LLM is off.
 
 `FORM_AI_PUBLIC_API_LIMITS_CONFIGURED=true` is still an operator assertion
 required to start production with a Groq key; it does not install or verify
@@ -101,15 +117,41 @@ it to the public backend URL with `/api`, such as
 `https://api.example.invalid/api`; replace that example with the actual
 deployment URL before building.
 
+### Cloudflare Pages setup
+
+The repo includes `wrangler.toml` for the Pages project name and Vite build
+output, a root `functions/` API proxy, and `public/_headers` for browser
+security headers. Build from the repository root with `npm ci` and
+`npm run build`; the output directory is `dist`. Do not select a Python/Vercel
+preset or set the Pages root directory to `backend`.
+
+After authenticating Wrangler and creating/selecting the Pages project:
+
+1. Configure the production Pages variable `FORM_AI_BACKEND_URL` as the
+   Render HTTPS origin (without `/api` or a path).
+2. Add `FORM_AI_GATEWAY_SECRET` as a Pages secret using Wrangler's secret
+   command or the dashboard. Use the same backend-generated secret; do not
+   print or commit it.
+3. Deploy from the repository root with
+   `npx wrangler pages deploy dist --project-name formai`.
+4. Verify static security headers, API gateway forwarding, session cookies,
+   and that direct requests to the Render origin without the secret are
+   rejected.
+
+Cloudflare Pages static assets are free; Pages Function requests count toward
+the Workers plan. Cloudflare documents a free-plan allowance of 100,000
+Workers/Pages Function requests per UTC day. Review current Cloudflare
+usage/pricing before exceeding the free allowance.
+
 ## Backend
 
-Install `backend/requirements.txt` in the backend runtime environment. This
-file excludes test-only dependencies; use `backend/requirements-dev.txt` for
-local development and test execution. Run from the `backend` directory with a
-production ASGI server command like:
+Install `backend/requirements.txt` in the backend runtime environment. It
+includes the psycopg 3 binary driver for PostgreSQL and excludes test-only
+dependencies; use `backend/requirements-dev.txt` for local development and
+test execution. Render runs from the `backend` root directory with:
 
 ```sh
-uvicorn app.main:app --host 0.0.0.0 --port "${PORT:-8000}"
+uvicorn app.main:app --host 0.0.0.0 --port "$PORT"
 ```
 
 The platform must provide the `FORM_AI_*` variables below. Do not commit the
@@ -117,10 +159,13 @@ real `.env` file or put backend variables in the frontend build environment.
 For production, `FORM_AI_ENVIRONMENT=production`,
 `FORM_AI_SESSION_COOKIE_SECURE=true`, and a high-entropy
 `FORM_AI_GATEWAY_SECRET` are mandatory. Restrict CORS to the deployed app
-origin. The gateway secret must be at least 32 characters and generated
-randomly. The Groq key is required only when Groq is enabled; the limits
-acknowledgement is also required before production startup with a configured,
-enabled Groq key.
+origin if browser JavaScript calls the backend directly. The preferred
+same-origin Pages Function architecture needs no cross-origin allowlist, so
+leave `FORM_AI_CORS_ORIGINS` empty in that setup. Production rejects wildcard
+and non-HTTPS CORS origins. The gateway secret must be at least 32 characters
+and generated randomly. The Groq key is required only when Groq is enabled;
+the limits acknowledgement is also required before production startup with a
+configured, enabled Groq key.
 
 The committed examples are for local development. In particular,
 `FORM_AI_SESSION_COOKIE_SECURE=false`, localhost CORS origins, and SQLite are
@@ -130,8 +175,8 @@ does not require a gateway secret, but production always does.
 | Variable | Required/configuration |
 |---|---|
 | `FORM_AI_ENVIRONMENT` | Set to `production` for a deployment. Production startup fails unless secure session cookies are enabled. |
-| `FORM_AI_DATABASE_URL` | Required for durable production storage. The default is relative SQLite (`sqlite:///./formai.db`), which resolves against the process working directory. Use an explicitly mounted persistent path for a single-instance SQLite demo. |
-| `FORM_AI_CORS_ORIGINS` | Comma-separated exact browser origins, including scheme and host, with no trailing slash. Set the deployed frontend origin; local defaults are for development only. |
+| `FORM_AI_DATABASE_URL` | Required in production and must be a PostgreSQL connection URL. Render injects its managed database `connectionString`; `postgres://` and `postgresql://` are normalized to the psycopg driver. SQLite remains the local-development default and is rejected in production. |
+| `FORM_AI_CORS_ORIGINS` | Comma-separated exact HTTPS browser origins, with no path or trailing slash. Leave empty for same-origin Pages Function proxying. Wildcard and HTTP origins are rejected in production. |
 | `FORM_AI_SESSION_COOKIE_SECURE` | Must be `true` in production; authentication and CSRF cookies are sent only over HTTPS. |
 | `FORM_AI_GATEWAY_SECRET` | Mandatory in production. Random server-side secret shared only between the Pages Function and backend secret stores. |
 | `FORM_AI_MAX_REQUEST_BODY_BYTES` | Defaults to `65536` (64 KiB); allowed range is 1 KiB–1 MiB. |
@@ -145,7 +190,7 @@ does not require a gateway secret, but production always does.
 | `FORM_AI_SESSION_MAX_CONVERSATION_TURNS` | Defaults to 50 lifetime reserved turns per session; starting a new session creates a new allowance. |
 | `FORM_AI_GLOBAL_LLM_CALL_LIMIT` | Defaults to 200 provider-call reservations globally per period. This is not a token or cost limit. |
 | `FORM_AI_GLOBAL_LLM_PERIOD_SECONDS` | Defaults to 86400 seconds. |
-| `FORM_AI_LLM_ENABLED` | Defaults to `true`. Set `false` in the backend environment and restart/reload to stop new calls. |
+| `FORM_AI_LLM_ENABLED` | Defaults to `true` for local development. Render's prepared configuration sets it to `false`; enable it only after configuring and verifying the edge gateway and abuse controls. Set `false` and restart/redeploy to stop new calls. |
 | `FORM_AI_SESSION_COOKIE_SAMESITE` | Defaults to `lax` for same-site/local development. Set to `none` only when frontend and API are cross-site; `none` requires `FORM_AI_SESSION_COOKIE_SECURE=true`. |
 | `FORM_AI_PUBLIC_API_LIMITS_CONFIGURED` | Defaults to `false`. A production backend with a configured, enabled Groq provider refuses startup until this is `true`. It is only an operator acknowledgement; it does not enforce or verify Cloudflare rules. |
 | `FORM_AI_LLM_PROVIDER` | `groq` to enable conversation or `none` to disable it. |
@@ -155,14 +200,46 @@ does not require a gateway secret, but production always does.
 | `FORM_AI_LLM_TIMEOUT_SECONDS` | Defaults to 30 seconds; maximum accepted value is 120 seconds. |
 | `FORM_AI_CONSENT_VERSION` | Consent notice version recorded by the backend. |
 
-The platform readiness endpoint is `GET /healthz` (it returns only service
-readiness and database connectivity). The protected `GET /api/health` checks
-database connectivity and
-reports whether the conversation provider is configured/available without
-returning a key. This is a configuration check, not an external Groq
-authentication test. Run `python -m app.providers.llm.check_connection`
-manually only when you intend to make a real Groq request; it prints a
-sanitized success or failure.
+The Render health check is `GET /healthz` (it checks database connectivity and
+returns only readiness status). The protected `GET /api/health` also reports
+whether a conversation provider is configured/available without returning a
+key. This is a configuration check, not an external Groq authentication test.
+Run `python -m app.providers.llm.check_connection` manually only when you
+intend to make a real Groq request; it prints a sanitized success or failure.
+
+## Render setup
+
+1. Push the reviewed `render.yaml` to the GitHub branch you intend to deploy.
+   The Blueprint uses the `backend` directory, Python `3.14.10`, the FastAPI
+   entry point `app.main:app`, and `/healthz`.
+2. In Render, create a Blueprint instance from the correct FormAI repository
+   and `main` branch, then review the proposed resources before confirming.
+   The Blueprint defines a web service and a private-network-only PostgreSQL
+   database in Oregon. It does not configure Cloudflare or deploy the
+   frontend.
+3. Keep `FORM_AI_LLM_ENABLED=false` for the first backend deployment. Render
+   generates `FORM_AI_GATEWAY_SECRET`; copy it only from Render's secret
+   settings into the future Pages Function secret store. Never put it in a
+   `VITE_*` variable or browser code.
+4. Add the Groq API key only to Render's `FORM_AI_LLM_API_KEY` secret setting.
+   Keep it disabled until the Pages Function overwrites the gateway header,
+   Cloudflare rate/body controls are configured, and direct-origin access has
+   been tested. Only then enable the LLM and set
+   `FORM_AI_PUBLIC_API_LIMITS_CONFIGURED=true` as an operator acknowledgement.
+5. For the planned same-origin Pages Function path, keep CORS origins empty
+   and cookies `Secure`/`HttpOnly` with `SameSite=Lax`. If using a separate
+   frontend origin, set `FORM_AI_CORS_ORIGINS` to only that exact HTTPS origin.
+6. Deploy only after reviewing the selected plan, region, database disk, and
+   generated secrets. The Blueprint uses a free web instance (which can sleep
+   when idle) and a paid 1 GB PostgreSQL plan; switch the web plan to a paid
+   always-on plan if the demo cannot tolerate cold starts. No resource is
+   created by adding or editing this file.
+
+Render's managed database reference supplies the service's internal
+`connectionString`, and `ipAllowList: []` restricts PostgreSQL to internal
+Render network connections. Keep the web service and database in the same
+region. The database tier and storage plan are not a free, permanent database
+offer; review current Render pricing before confirming the Blueprint.
 
 Configure TLS/HTTPS at the hosting edge and redirect HTTP to HTTPS. Browser
 microphone access generally requires HTTPS; localhost is the development
@@ -180,16 +257,22 @@ so the file is `backend/formai.db`. Containers and many free hosting services
 have ephemeral filesystems; a restart/redeploy can delete SQLite data unless a
 persistent volume is mounted and the database URL points into that volume.
 
-The schema is currently created with SQLAlchemy `create_all`; no migration
-framework or migration history is present. The session-credentials table is
-additive, but sessions created before per-session authentication have no
-credential and cannot be restored by the new client. Existing rows are not
-deleted; those sessions must be replaced with new sessions unless a separately
-reviewed migration is designed. SQLite is appropriate only for a
-single-instance demonstration with persistent storage. Do not scale multiple
-backend workers/instances against a local SQLite file. A managed database
-requires an appropriate SQLAlchemy driver, production configuration, backups,
-and a migration strategy; those have not been set up or verified here.
+The schema is currently initialized with SQLAlchemy `create_all`; a
+PostgreSQL advisory transaction lock serializes startup schema creation if
+deployments overlap. This creates missing tables, but it does not alter
+existing tables or replace a migration framework. Review every future schema
+change and introduce/run a migration before deploying model changes that need
+DDL. The session-credentials table is additive, but sessions created before
+per-session authentication have no credential and cannot be restored by the
+new client. Existing rows are not deleted; those sessions must be replaced
+with new sessions unless a separately reviewed migration is designed.
+
+The Render PostgreSQL service provides persistent storage; configure and
+verify backups/exports and a restore procedure in the dashboard before any
+real data is used. Use only synthetic demo data. The current schema has no
+automated retention cleanup. Do not scale multiple backend workers/instances
+until connection-pool sizing, migrations, backups, and concurrency have been
+reviewed.
 
 ## Minimum platform safeguards for a controlled demo
 
