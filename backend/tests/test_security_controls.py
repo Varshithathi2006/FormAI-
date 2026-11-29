@@ -270,7 +270,10 @@ def test_request_size_limit_counts_chunked_and_misleading_body_lengths(
     assert sent[0]["status"] == 413
 
 
-def test_session_creation_rate_limit_returns_retry_after(tmp_path: Path) -> None:
+def test_session_creation_rate_limit_returns_retry_after(
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     config = create_config(
         tmp_path / "session-rate.sqlite",
         session_creation_rate_limit=1,
@@ -283,6 +286,11 @@ def test_session_creation_rate_limit_returns_retry_after(tmp_path: Path) -> None
     assert second.status_code == 429
     assert second.headers["Retry-After"].isdigit()
     assert second.json()["detail"]["code"] == "session_creation_rate_limited"
+    assert "session_creation_rate_limited" in caplog.text
+    assert "database_fingerprint=" in caplog.text
+    assert "counter_count=1" in caplog.text
+    assert "window_expires_at=" in caplog.text
+    assert "127.0.0.1" not in caplog.text
 
 
 def test_conversation_ip_rate_limit_returns_retry_after(tmp_path: Path) -> None:

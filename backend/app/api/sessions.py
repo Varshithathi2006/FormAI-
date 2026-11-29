@@ -1,3 +1,5 @@
+import logging
+
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy.orm import Session
 
@@ -31,9 +33,14 @@ from app.services.session_service import (
     reset_session,
     update_session,
 )
-from app.services.security_limits import client_ip_for_request, reserve_window_counter
+from app.services.security_limits import (
+    client_ip_for_request,
+    reserve_window_counter,
+    window_counter_diagnostic,
+)
 
 router = APIRouter(prefix="/sessions", tags=["sessions"])
+logger = logging.getLogger(__name__)
 
 
 def get_settings(request: Request) -> Settings:
@@ -82,6 +89,22 @@ def post_session(
         window_seconds=config.session_creation_rate_window_seconds,
     )
     if not allowed:
+        database_fingerprint, counter_count, window_expires_at = (
+            window_counter_diagnostic(
+                db,
+                scope="session_creation",
+                subject=client_ip,
+            )
+        )
+        logger.warning(
+            "session_creation_rate_limited "
+            "database_fingerprint=%s counter_count=%s window_expires_at=%s "
+            "retry_after=%s",
+            database_fingerprint,
+            counter_count,
+            window_expires_at,
+            retry_after,
+        )
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             detail={
