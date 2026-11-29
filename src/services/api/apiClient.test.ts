@@ -62,6 +62,49 @@ describe('requestJson', () => {
     )
   })
 
+  it('explains session creation rate limits using the safe Retry-After header', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ csrf_token: 'csrf-test-token' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            detail: {
+              code: 'session_creation_rate_limited',
+              message: 'Internal details must not be shown.',
+            },
+          }),
+          {
+            status: 429,
+            headers: {
+              'Content-Type': 'application/json',
+              'Retry-After': '3600',
+            },
+          },
+        ),
+      )
+    vi.stubGlobal('fetch', fetchMock)
+
+    await expect(
+      requestJson('/sessions', {
+        method: 'POST',
+        body: JSON.stringify({ selected_language: 'en' }),
+      }),
+    ).rejects.toMatchObject({
+      name: 'ApiError',
+      status: 429,
+      code: 'session_creation_rate_limited',
+      retryAfterSeconds: 3600,
+      message:
+        'Too many new applications were started from this connection. Please wait up to 1 hour before starting another.',
+    })
+  })
+
   it('bootstraps a CSRF token before creating a session with credentials enabled', async () => {
     const fetchMock = vi
       .fn()

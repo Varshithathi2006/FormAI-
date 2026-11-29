@@ -5,12 +5,19 @@ let csrfTokenRequest: Promise<string> | null = null
 export class ApiError extends Error {
   readonly status: number
   readonly code: string | undefined
+  readonly retryAfterSeconds: number | undefined
 
-  constructor(message: string, status: number, code?: string) {
+  constructor(
+    message: string,
+    status: number,
+    code?: string,
+    retryAfterSeconds?: number,
+  ) {
     super(message)
     this.name = 'ApiError'
     this.status = status
     this.code = code
+    this.retryAfterSeconds = retryAfterSeconds
   }
 }
 
@@ -72,8 +79,34 @@ function updateCsrfToken(body: unknown) {
   }
 }
 
-function getUserFacingError(status: number, code?: string): string {
+function formatRetryDelay(seconds: number): string {
+  if (seconds >= 3600) {
+    const hours = Math.ceil(seconds / 3600)
+    return `up to ${hours} ${hours === 1 ? 'hour' : 'hours'}`
+  }
+  if (seconds >= 60) {
+    const minutes = Math.ceil(seconds / 60)
+    return `up to ${minutes} ${minutes === 1 ? 'minute' : 'minutes'}`
+  }
+  return `about ${seconds} ${seconds === 1 ? 'second' : 'seconds'}`
+}
+
+function getUserFacingError(
+  status: number,
+  code?: string,
+  retryAfterSeconds?: number,
+): string {
   switch (code) {
+    case 'session_creation_rate_limited':
+      return `Too many new applications were started from this connection. Please wait${retryAfterSeconds ? ` ${formatRetryDelay(retryAfterSeconds)}` : ''} before starting another.`
+    case 'conversation_ip_rate_limited':
+      return `Too many messages were sent from this connection. Please wait${retryAfterSeconds ? ` ${formatRetryDelay(retryAfterSeconds)}` : ''} before trying again.`
+    case 'conversation_session_rate_limited':
+      return `This conversation is moving too quickly. Please wait${retryAfterSeconds ? ` ${formatRetryDelay(retryAfterSeconds)}` : ''} before sending another message.`
+    case 'session_turn_quota_exceeded':
+      return 'This conversation has reached its message limit. Start a new application to continue.'
+    case 'llm_usage_limit_reached':
+      return `Conversation assistance is temporarily at capacity. Please try again${retryAfterSeconds ? ` in ${formatRetryDelay(retryAfterSeconds)}` : ' later'}.`
     case 'conversation_provider_unavailable':
     case 'llm_not_configured':
       return 'The conversation service is not ready yet. Your message was not submitted. Please try again later.'
@@ -101,6 +134,9 @@ function getUserFacingError(status: number, code?: string): string {
       }
       if (status === 409) {
         return 'This step is not available yet. Review the required details and try again.'
+      }
+      if (status === 429) {
+        return `Too many requests. Please wait${retryAfterSeconds ? ` ${formatRetryDelay(retryAfterSeconds)}` : ''} before trying again.`
       }
       if (status === 422) {
         return 'Some information needs to be checked. Review the highlighted fields and try again.'
@@ -145,7 +181,17 @@ export async function requestJson<T>(
       typeof detail === 'object' && detail !== null && 'code' in detail
         ? String(detail.code)
         : undefined
-    throw new ApiError(getUserFacingError(response.status, code), response.status, code)
+    const retryAfterValue = Number(response.headers.get('Retry-After'))
+    const retryAfterSeconds =
+      Number.isSafeInteger(retryAfterValue) && retryAfterValue > 0
+        ? retryAfterValue
+        : undefined
+    throw new ApiError(
+      getUserFacingError(response.status, code, retryAfterSeconds),
+      response.status,
+      code,
+      retryAfterSeconds,
+    )
   }
 
   updateCsrfToken(body)
