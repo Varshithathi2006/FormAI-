@@ -1,8 +1,9 @@
 # FormAI deployment preparation
 
 This document describes the backend deployment configuration and remaining
-deployment requirements. A Render Blueprint is prepared in `render.yaml`, but
-no hosting provider has been configured and no deployment has been performed.
+deployment requirements. A Render Blueprint is prepared in `render.yaml`;
+PostgreSQL is intended to be hosted on Neon's permanent free tier. No provider
+resources have been created and no deployment has been performed.
 
 ## Readiness boundary
 
@@ -22,7 +23,7 @@ from the internet.
 ## Selected public-demo architecture
 
 The selected target is Cloudflare Pages for the static frontend and same-origin
-Pages Function gateway, Render for FastAPI and managed PostgreSQL, and Groq
+Pages Function gateway, Render for FastAPI, Neon for PostgreSQL, and Groq
 called only by the backend. The Render Blueprint is prepared, but none of these
 services has been configured:
 
@@ -31,7 +32,7 @@ Public browser
   └─ Cloudflare Pages (HTTPS static assets)
        └─ Pages Function (/api/*; removes/replaces client gateway header)
             └─ Render FastAPI (validates gateway secret)
-                 ├─ Render PostgreSQL (private connection)
+                 ├─ Neon PostgreSQL (TLS connection string; server-side only)
                  └─ Groq API (backend key only)
 ```
 
@@ -71,7 +72,7 @@ PostgreSQL using psycopg 3; Render's `postgres://` and standard
 `postgresql://` connection strings are normalized to SQLAlchemy's psycopg
 driver URL. The upsert-based counters use PostgreSQL's native atomic upserts.
 PostgreSQL connectivity and DDL are covered by offline compatibility tests,
-but no live Render/PostgreSQL connection has been tested.
+but no live Neon connection has been tested.
 
 The same-origin Cloudflare Pages Function is implemented at
 `functions/api/[[path]].js`. It validates an HTTPS backend origin, fails closed
@@ -175,7 +176,7 @@ does not require a gateway secret, but production always does.
 | Variable | Required/configuration |
 |---|---|
 | `FORM_AI_ENVIRONMENT` | Set to `production` for a deployment. Production startup fails unless secure session cookies are enabled. |
-| `FORM_AI_DATABASE_URL` | Required in production and must be a PostgreSQL connection URL. Render injects its managed database `connectionString`; `postgres://` and `postgresql://` are normalized to the psycopg driver. SQLite remains the local-development default and is rejected in production. |
+| `FORM_AI_DATABASE_URL` | Required in production and must be a PostgreSQL connection URL. Set the Neon connection string in Render's backend secret/environment settings; use the pooled Neon URL with TLS (`sslmode=require`). `postgres://` and `postgresql://` are normalized to the psycopg driver. SQLite remains the local-development default and is rejected in production. |
 | `FORM_AI_CORS_ORIGINS` | Comma-separated exact HTTPS browser origins, with no path or trailing slash. Leave empty for same-origin Pages Function proxying. Wildcard and HTTP origins are rejected in production. |
 | `FORM_AI_SESSION_COOKIE_SECURE` | Must be `true` in production; authentication and CSRF cookies are sent only over HTTPS. |
 | `FORM_AI_GATEWAY_SECRET` | Mandatory in production. Random server-side secret shared only between the Pages Function and backend secret stores. |
@@ -190,7 +191,7 @@ does not require a gateway secret, but production always does.
 | `FORM_AI_SESSION_MAX_CONVERSATION_TURNS` | Defaults to 50 lifetime reserved turns per session; starting a new session creates a new allowance. |
 | `FORM_AI_GLOBAL_LLM_CALL_LIMIT` | Defaults to 200 provider-call reservations globally per period. This is not a token or cost limit. |
 | `FORM_AI_GLOBAL_LLM_PERIOD_SECONDS` | Defaults to 86400 seconds. |
-| `FORM_AI_LLM_ENABLED` | Defaults to `true` for local development. Render's prepared configuration sets it to `false`; enable it only after configuring and verifying the edge gateway and abuse controls. Set `false` and restart/redeploy to stop new calls. |
+| `FORM_AI_LLM_ENABLED` | Defaults to `true` for local development. The Render Blueprint sets it to `false`; enable it only after configuring and verifying the edge gateway and abuse controls. Set `false` and restart/redeploy to stop new calls. |
 | `FORM_AI_SESSION_COOKIE_SAMESITE` | Defaults to `lax` for same-site/local development. Set to `none` only when frontend and API are cross-site; `none` requires `FORM_AI_SESSION_COOKIE_SECURE=true`. |
 | `FORM_AI_PUBLIC_API_LIMITS_CONFIGURED` | Defaults to `false`. A production backend with a configured, enabled Groq provider refuses startup until this is `true`. It is only an operator acknowledgement; it does not enforce or verify Cloudflare rules. |
 | `FORM_AI_LLM_PROVIDER` | `groq` to enable conversation or `none` to disable it. |
@@ -207,39 +208,43 @@ key. This is a configuration check, not an external Groq authentication test.
 Run `python -m app.providers.llm.check_connection` manually only when you
 intend to make a real Groq request; it prints a sanitized success or failure.
 
-## Render setup
+## Free-tier Render and Neon setup
 
-1. Push the reviewed `render.yaml` to the GitHub branch you intend to deploy.
+1. Create a Neon account and a PostgreSQL project on the Free plan. The
+   currently published plan is $0/month, requires no credit card, and includes
+   1 GB storage per project and 100 compute-hours per project. Compute scales
+   to zero after inactivity; free plan recovery history is limited. Treat this
+   as hackathon-demo storage only, and use synthetic data.
+2. In Neon, copy the pooled connection string for the project's database and
+   role. Keep it secret. It must include TLS (`sslmode=require`); do not put it
+   in this repository, frontend variables, or browser code.
+3. Push the reviewed `render.yaml` to the GitHub branch you intend to deploy.
    The Blueprint uses the `backend` directory, Python `3.14.10`, the FastAPI
-   entry point `app.main:app`, and `/healthz`.
-2. In Render, create a Blueprint instance from the correct FormAI repository
-   and `main` branch, then review the proposed resources before confirming.
-   The Blueprint defines a web service and a private-network-only PostgreSQL
-   database in Oregon. It does not configure Cloudflare or deploy the
-   frontend.
-3. Keep `FORM_AI_LLM_ENABLED=false` for the first backend deployment. Render
+   entry point `app.main:app`, and `/healthz`. It creates only the free Render
+   web service; it does not provision a database or configure Cloudflare.
+4. In Render, create a **new** Blueprint instance from the FormAI repository
+   and `main` branch. Do not select or modify an existing Blueprint or
+   service. Set the prompted `FORM_AI_DATABASE_URL` securely using Neon's
+   pooled connection string, then review the resources before confirming.
+5. Keep `FORM_AI_LLM_ENABLED=false` for the first backend deployment. Render
    generates `FORM_AI_GATEWAY_SECRET`; copy it only from Render's secret
    settings into the future Pages Function secret store. Never put it in a
    `VITE_*` variable or browser code.
-4. Add the Groq API key only to Render's `FORM_AI_LLM_API_KEY` secret setting.
-   Keep it disabled until the Pages Function overwrites the gateway header,
-   Cloudflare rate/body controls are configured, and direct-origin access has
-   been tested. Only then enable the LLM and set
+6. Do not add a Groq API key yet. Keep Groq disabled until the Pages Function
+   overwrites the gateway header, Cloudflare rate/body controls are configured,
+   and direct-origin access has been tested. Only then enable the LLM and set
    `FORM_AI_PUBLIC_API_LIMITS_CONFIGURED=true` as an operator acknowledgement.
-5. For the planned same-origin Pages Function path, keep CORS origins empty
-   and cookies `Secure`/`HttpOnly` with `SameSite=Lax`. If using a separate
-   frontend origin, set `FORM_AI_CORS_ORIGINS` to only that exact HTTPS origin.
-6. Deploy only after reviewing the selected plan, region, database disk, and
-   generated secrets. The Blueprint uses a free web instance (which can sleep
-   when idle) and a paid 1 GB PostgreSQL plan; switch the web plan to a paid
-   always-on plan if the demo cannot tolerate cold starts. No resource is
-   created by adding or editing this file.
+7. For the planned same-origin Pages Function path, keep CORS origins empty
+   and cookies `Secure`/`HttpOnly` with `SameSite=Lax`.
 
-Render's managed database reference supplies the service's internal
-`connectionString`, and `ipAllowList: []` restricts PostgreSQL to internal
-Render network connections. Keep the web service and database in the same
-region. The database tier and storage plan are not a free, permanent database
-offer; review current Render pricing before confirming the Blueprint.
+Render's free web service can sleep after 15 minutes without traffic, causing
+roughly one-minute cold starts, and its filesystem is ephemeral. Neon Free is
+external PostgreSQL; the backend connects over TLS with the secret
+`FORM_AI_DATABASE_URL`. This avoids Render's paid database but does not
+provide a private Render-network database connection. Neither free tier
+provides production uptime or backup guarantees. Check current provider
+limits before deploying; usage beyond free allowances can make service
+unavailable or require a paid upgrade.
 
 Configure TLS/HTTPS at the hosting edge and redirect HTTP to HTTPS. Browser
 microphone access generally requires HTTPS; localhost is the development
@@ -267,11 +272,12 @@ per-session authentication have no credential and cannot be restored by the
 new client. Existing rows are not deleted; those sessions must be replaced
 with new sessions unless a separately reviewed migration is designed.
 
-The Render PostgreSQL service provides persistent storage; configure and
-verify backups/exports and a restore procedure in the dashboard before any
-real data is used. Use only synthetic demo data. The current schema has no
-automated retention cleanup. Do not scale multiple backend workers/instances
-until connection-pool sizing, migrations, backups, and concurrency have been
+The Neon PostgreSQL project provides remote persistence while it remains
+within free-tier limits, but the free tier does not include scheduled
+backups/point-in-time restore guarantees. Use only synthetic demo data and
+export anything you need to keep. The current schema has no automated
+retention cleanup. Do not scale multiple backend workers/instances until
+connection-pool sizing, migrations, backups, and concurrency have been
 reviewed.
 
 ## Minimum platform safeguards for a controlled demo
@@ -307,9 +313,9 @@ reviewed.
   requests, but session/application data has no automatic retention cleanup.
   The raw token is not stored in `localStorage`; the CSRF token is held in
   frontend memory.
-- PostgreSQL, production migrations, backup/restore, retention cleanup, and
-  monitoring are not configured. Do not start a public demo until these
-  deployment requirements are addressed.
+- PostgreSQL is supported by the backend, but a Neon database, production
+  migrations, backup/restore, retention cleanup, and monitoring are not
+  configured. Do not use real or sensitive data.
 - Use synthetic data only. Groq receives submitted conversation text and
   relevant draft context when enabled. Browser speech services may process
   audio separately; FormAI does not store raw audio.

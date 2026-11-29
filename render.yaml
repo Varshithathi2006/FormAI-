@@ -15,9 +15,7 @@ services:
       - key: FORM_AI_ENVIRONMENT
         value: production
       - key: FORM_AI_DATABASE_URL
-        fromDatabase:
-          name: formai-postgres
-          property: connectionString
+        sync: false
       - key: FORM_AI_CORS_ORIGINS
         value: ''
       - key: FORM_AI_SESSION_COOKIE_SECURE
@@ -54,12 +52,3 @@ services:
         value: groq
       - key: FORM_AI_LLM_API_KEY
         sync: false
-
-databases:
-  - name: formai-postgres
-    databaseName: formai
-    user: formai
-    plan: 0.1c-256mb
-    diskSizeGB: 1
-    region: oregon
-    ipAllowList: []

@@ -13,7 +13,7 @@ correct the information before approving a local draft.
 >
 > **Public deployment notice:** FormAI remains a hackathon prototype and is
 > **not yet deployed or verified for public use**. A Cloudflare Pages gateway
-> and Render/PostgreSQL deployment configuration are prepared locally, but
+> and Render/Neon PostgreSQL deployment configuration are prepared locally, but
 > provider resources, edge secrets/rules, backups, retention operations, and
 > provider cost controls are not yet configured or verified. Do not expose the
 > backend directly or use real customer data.
@@ -63,7 +63,7 @@ live AI response or extracted application data.
 - **Frontend:** React, TypeScript, Vite, Tailwind CSS, React Router, Lucide,
   Vitest, and Testing Library.
 - **Backend:** Python, FastAPI, Pydantic, SQLAlchemy, SQLite for local
-  development, and PostgreSQL for the prepared Render deployment.
+  development, and PostgreSQL for the prepared Render/Neon deployment.
 - **AI provider:** Provider-neutral interface with configurable Groq
   integration using the OpenAI-compatible API.
 - **Speech:** Browser-native Web Speech API when available; no audio upload or
