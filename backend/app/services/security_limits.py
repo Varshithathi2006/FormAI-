@@ -33,31 +33,6 @@ def _counter_key(scope: str, subject: str) -> str:
     return sha256(f"{scope}:{subject}".encode("utf-8")).hexdigest()
 
 
-def window_counter_diagnostic(
-    db: Session,
-    *,
-    scope: str,
-    subject: str,
-) -> tuple[str, int | None, int | None]:
-    bucket_key = _counter_key(scope, subject)
-    row = db.execute(
-        select(RateLimitCounter.count, RateLimitCounter.window_expires_at).where(
-            RateLimitCounter.bucket_key == bucket_key
-        )
-    ).one_or_none()
-    database_url = db.get_bind().url
-    database_fingerprint = sha256(
-        f"{database_url.host or 'local'}:{database_url.database or ''}".encode(
-            "utf-8"
-        )
-    ).hexdigest()[:16]
-    return (
-        database_fingerprint,
-        row[0] if row else None,
-        row[1] if row else None,
-    )
-
-
 def client_ip_for_request(request: Request, config: Settings) -> str:
     peer_ip = request.client.host if request.client else "unknown"
     if request.scope.get("state", {}).get("formai_gateway_authenticated"):
