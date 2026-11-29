@@ -1,5 +1,7 @@
 import asyncio
 
+import pytest
+
 from app.providers.llm.demo import DemoConversationProvider
 
 
@@ -155,3 +157,80 @@ def test_demo_provider_marks_corrected_existing_value_as_updated() -> None:
     assert result.extracted_fields[0].field_name == "full_name"
     assert result.extracted_fields[0].value == "Updated Demo"
     assert result.extracted_fields[0].status == "updated"
+
+
+@pytest.mark.parametrize(
+    ("language", "message", "expected_name", "expected_city", "expected_state"),
+    [
+        (
+            "en",
+            "My name is Demo User. My city is Chennai. My state is Tamil Nadu.",
+            "Demo User",
+            "Chennai",
+            "Tamil Nadu",
+        ),
+        (
+            "ta",
+            "என் பெயர் மாதிரி பயனர். நகரம் சென்னை. மாநிலம் தமிழ்நாடு.",
+            "மாதிரி பயனர்",
+            "சென்னை",
+            "தமிழ்நாடு",
+        ),
+        (
+            "hi",
+            "मेरा नाम डेमो उपयोगकर्ता है। शहर चेन्नई। राज्य तमिलनाडु।",
+            "डेमो उपयोगकर्ता",
+            "चेन्नई",
+            "तमिलनाडु",
+        ),
+        (
+            "ml",
+            "എന്റെ പേര് മാതൃക ഉപയോക്താവ് ആണ്. നഗരം ചെന്നൈ. സംസ്ഥാനം തമിഴ്നാട്.",
+            "മാതൃക ഉപയോക്താവ്",
+            "ചെന്നൈ",
+            "തമിഴ്നാട്",
+        ),
+        (
+            "te",
+            "నా పేరు నమూనా వినియోగదారు. నగరం చెన్నై. రాష్ట్రం తమిళనాడు.",
+            "నమూనా వినియోగదారు",
+            "చెన్నై",
+            "తమిళనాడు",
+        ),
+    ],
+)
+def test_demo_provider_extracts_labeled_fields_in_priority_languages(
+    language: str,
+    message: str,
+    expected_name: str,
+    expected_city: str,
+    expected_state: str,
+) -> None:
+    result = asyncio.run(
+        DemoConversationProvider().process_message(
+            message=message,
+            language=language,
+            application_data={},
+            missing_fields=[
+                "full_name",
+                "date_of_birth",
+                "mobile_number",
+                "address",
+                "city",
+                "state",
+                "occupation",
+                "account_type",
+            ],
+            needs_confirmation=[],
+            conversation_history=[],
+        )
+    )
+
+    assert {
+        field.field_name: field.value
+        for field in result.extracted_fields
+    } == {
+        "full_name": expected_name,
+        "city": expected_city,
+        "state": expected_state,
+    }

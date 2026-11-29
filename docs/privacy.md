@@ -63,12 +63,13 @@ locales, and availability can vary by device; a failed/unsupported locale is
 reported to the user. Typing remains available as a fallback.
 
 Typed text, and a transcript only after the user sends it, plus current
-application context are sent to Groq only after a Groq API key is configured in
-the backend `.env` file. The API key remains on the backend and is never sent
-to the browser. Without a configured key, the local deterministic demo provider
-handles only its supported guided field-collection flow. It is not AI and does
-not have general-purpose language understanding. Set
-`FORM_AI_LLM_PROVIDER=none` to disable conversation processing.
+application context are sent to Groq only when the backend explicitly uses the
+`groq` provider and a key is configured. The API key remains on the backend
+and is never sent to the browser. The explicit `demo` provider handles only
+its supported guided field-collection flow, makes no external model calls, and
+does not have general-purpose language understanding. Set
+`FORM_AI_LLM_PROVIDER=none` or `FORM_AI_LLM_ENABLED=false` to disable
+conversation processing.
 
 ## Logs and third parties
 
@@ -83,8 +84,11 @@ above.
 ## Security limitations
 
 This prototype has per-session cookie authorization but no named-user identity,
-account-level access controls, encryption-at-rest configuration, production
-CORS configuration, or rate limiting. It has not undergone a formal
-independent security assessment. Local SQLite permissions depend on the
-machine and account. Do not treat the prototype as a secure storage service
-and do not enter real customer data.
+account-level access controls, encryption-at-rest configuration, or a formal
+independent security assessment. The backend implements exact-origin
+production CORS validation, request-size limits, database-backed IP/session
+rate limits, a per-session conversation-turn quota, and a global provider-call
+count limit. These controls are not a substitute for edge protections,
+provider spend limits, monitoring, backups, or operational incident response.
+Local SQLite permissions depend on the machine and account. Do not treat the
+prototype as a secure storage service and do not enter real customer data.

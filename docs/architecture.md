@@ -123,7 +123,8 @@ endpoint exists.
 
 CORS defaults are limited to the local Vite development origins and can be
 overridden with a comma-separated environment setting. Per-session cookie
-authorization protects session-scoped routes, but there is no named-user login,
-identity system, rate limiting, or global request body-size cap. Production
-secret management and operational safeguards must be configured by the host.
-This prototype is not suitable for real customer data or bank deployment.
+authorization protects session-scoped routes, but there is no named-user login
+or identity system. Request-size limits and database-backed IP/session, turn,
+and provider-call quotas are implemented; production secret management,
+edge protections, and operational safeguards must still be configured by the
+host. This prototype is not suitable for real customer data or bank deployment.

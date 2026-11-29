@@ -42,10 +42,11 @@ from app.services.validation_service import MOBILE_NUMBER_PATTERN
 
 logger = logging.getLogger(__name__)
 _CORRECTION_INTENT = re.compile(
-    r"\b(actually|correction|correct that|change (?:my|the)|wrong|instead|remove|forget|"
-    r"not\s+\w+\s*,?\s+(?:it is|it's|but)|update (?:my|the)|"
-    r"गलत|नहीं|बदल(?:ें|ो)|दुरुस्ती|சரியில்லை|இல்லை|மாற்று|ತಪ್ಪು|ಬದಲಾಯಿಸಿ|"
-    r"తప్పు|కాదు|మార్చు|തിരുത്ത്|തെറ്റ്|മാറ്റുക|ശരിയല്ല|അല്ല)\b",
+    r"(?:\b(?:actually|correction|correct that|change (?:my|the)|wrong|instead|remove|forget|"
+    r"not\s+\w+\s*,?\s+(?:it is|it's|but)|update (?:my|the))\b|"
+    r"असल\s+में|गलत|नहीं|सही\s+नाम|बदल(?:ें|ो)|दुरुस्ती|"
+    r"திருத்தம்|தவறு|சரியில்லை|இல்லை|மாற்று|ತಪ್ಪು|ಬದಲಾಯಿಸಿ|"
+    r"సవరణ|తప్పు|కాదు|మార్చు|തിരുത്ത്|തെറ്റ്|മാറ്റുക|ശരിയല്ല|അല്ല)",
     re.IGNORECASE,
 )
 _LANGUAGE_PRIVACY_WARNINGS = {

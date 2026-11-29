@@ -4,8 +4,13 @@ FormAI is deployed as a public hackathon demo: Cloudflare Pages hosts the
 frontend and same-origin API gateway, Render hosts FastAPI, and Neon provides
 PostgreSQL. The Pages site is `https://formai-3n8.pages.dev`; the backend is
 `https://formai-api.onrender.com`. The live database-backed `/healthz` and
-gateway API health checks have returned healthy responses. Groq remains
-disabled until its server-side key and production safeguards are configured.
+same-origin `/api/health` returned healthy responses in the 2026-11-30 audit.
+Direct unauthenticated requests to the Render `/api/health` returned 401, as
+expected. The gateway health response reported
+`conversation_provider: not_configured`, so the public conversation workflow
+is currently unavailable. The Render Blueprint now selects the deterministic
+`demo` provider without an API key; apply and verify that configuration before
+claiming public end-to-end readiness. Groq remains disabled.
 
 ## Readiness boundary
 
@@ -27,7 +32,9 @@ banking data.
 
 The deployed demo uses Cloudflare Pages for the static frontend and same-origin
 Pages Function gateway, Render for FastAPI, Neon for PostgreSQL, and Groq
-called only by the backend when explicitly enabled:
+called only by the backend when explicitly enabled. The repository's intended
+release configuration uses the deterministic demo provider, not Groq; the
+deployed runtime still reports `not_configured` until redeployed:
 
 ```text
 Public browser
@@ -35,7 +42,8 @@ Public browser
        └─ Pages Function (/api/*; removes/replaces client gateway header)
             └─ Render FastAPI (validates gateway secret)
                  ├─ Neon PostgreSQL (TLS connection string; server-side only)
-                 └─ Groq API (backend key only)
+                 ├─ Deterministic demo provider (no external API)
+                 └─ Optional Groq API (backend key only; disabled)
 ```
 
 Keep the backend unreachable except through the HTTPS edge. Prefer a same-
@@ -87,9 +95,11 @@ if gateway configuration is missing, removes any client-supplied
 server-side gateway secret and a server-derived client IP. It preserves
 session cookies and CSRF headers,
 enforces a 64 KiB request-body cap, avoids caching API responses, and returns
-generic errors if the backend cannot be reached. The function and static
-security headers have automated tests, but are not yet deployed or verified
-against the live Render origin.
+generic errors if the backend cannot be reached. Automated tests cover the
+function and static security headers. The live `/api/health` route succeeded
+through Pages, and a direct unauthenticated Render API health request was
+rejected. Full public session and conversation behavior still needs a fresh
+end-to-end verification after the demo-provider configuration is applied.
 
 Set `FORM_AI_BACKEND_URL` to the Render service's HTTPS origin and
 `FORM_AI_GATEWAY_SECRET` to the generated secret in Cloudflare Pages
@@ -100,10 +110,13 @@ secrets. Keep the Render origin protected by the backend check, configure
 Cloudflare rate/body rules as an additional layer, and verify direct-origin
 requests fail. Production requires the gateway secret even if the LLM is off.
 
-`FORM_AI_PUBLIC_API_LIMITS_CONFIGURED=true` is still an operator assertion
-required to start production with a Groq key; it does not install or verify
-edge controls. Do not set it until the gateway and Cloudflare protections are
-configured and tested. Keep deployments private until then.
+`FORM_AI_PUBLIC_API_LIMITS_CONFIGURED=true` is an operator assertion required
+to start production with a Groq key; it does not install or verify edge
+controls. Keep Groq disabled until Cloudflare protections and emergency
+disablement are verified. The deterministic demo provider does not require an
+API key and must not make external model calls. The currently deployed
+backend must be redeployed with `FORM_AI_LLM_ENABLED=true` and
+`FORM_AI_LLM_PROVIDER=demo` for public conversation requests to work.
 
 ## Frontend
 
@@ -200,13 +213,13 @@ does not require a gateway secret, but production always does.
 | `FORM_AI_SESSION_MAX_CONVERSATION_TURNS` | Defaults to 50 lifetime reserved turns per session; starting a new session creates a new allowance. |
 | `FORM_AI_GLOBAL_LLM_CALL_LIMIT` | Defaults to 200 provider-call reservations globally per period. This is not a token or cost limit. |
 | `FORM_AI_GLOBAL_LLM_PERIOD_SECONDS` | Defaults to 86400 seconds. |
-| `FORM_AI_LLM_ENABLED` | Defaults to `true` for local development. The Render Blueprint sets it to `false`; enable it only after configuring and verifying the edge gateway and abuse controls. Set `false` and restart/redeploy to stop new calls. |
+| `FORM_AI_LLM_ENABLED` | Defaults to `true` for local development. The Render Blueprint enables the deterministic `demo` provider; it makes no external model calls. Set `false` and restart/redeploy to stop conversation processing. |
 | `FORM_AI_SESSION_COOKIE_SAMESITE` | Defaults to `lax` for same-site/local development. Set to `none` only when frontend and API are cross-site; `none` requires `FORM_AI_SESSION_COOKIE_SECURE=true`. |
 | `FORM_AI_PUBLIC_API_LIMITS_CONFIGURED` | Defaults to `false`. A production backend with a configured, enabled Groq provider refuses startup until this is `true`. It is only an operator acknowledgement; it does not enforce or verify Cloudflare rules. |
-| `FORM_AI_LLM_PROVIDER` | `groq` to enable conversation or `none` to disable it. |
+| `FORM_AI_LLM_PROVIDER` | `demo` for deterministic, keyless conversation; `groq` for the optional external provider; `none` to disable conversation. |
 | `FORM_AI_LLM_MODEL` | Defaults to `openai/gpt-oss-20b`. |
 | `FORM_AI_LLM_BASE_URL` | Defaults to `https://api.groq.com/openai/v1`. |
-| `FORM_AI_LLM_API_KEY` | Groq secret. Supply via the hosting provider's secret manager; never use a `VITE_` variable. |
+| `FORM_AI_LLM_API_KEY` | Required only when using Groq. Supply via the hosting provider's secret manager; never use a `VITE_` variable. The `demo` provider ignores this setting. |
 | `FORM_AI_LLM_TIMEOUT_SECONDS` | Defaults to 30 seconds; maximum accepted value is 120 seconds. |
 | `FORM_AI_CONSENT_VERSION` | Consent notice version recorded by the backend. |
 
@@ -227,24 +240,23 @@ intend to make a real Groq request; it prints a sanitized success or failure.
 2. In Neon, copy the pooled connection string for the project's database and
    role. Keep it secret. It must include TLS (`sslmode=require`); do not put it
    in this repository, frontend variables, or browser code.
-3. Push the reviewed `render.yaml` to the GitHub branch you intend to deploy.
-   The Blueprint uses the `backend` directory, Python `3.14.10`, the FastAPI
-   entry point `app.main:app`, and `/healthz`. It creates only the free Render
-   web service; it does not provision a database or configure Cloudflare.
-4. In Render, create a **new** Blueprint instance from the FormAI repository
-   and `main` branch. Do not select or modify an existing Blueprint or
-   service. Set the prompted `FORM_AI_DATABASE_URL` securely using Neon's
-   pooled connection string, then review the resources before confirming.
-5. Keep `FORM_AI_LLM_ENABLED=false` for the first backend deployment. Render
-   generates `FORM_AI_GATEWAY_SECRET`; copy it only from Render's secret
-   settings into the future Pages Function secret store. Never put it in a
-   `VITE_*` variable or browser code.
-6. Do not add a Groq API key yet. Keep Groq disabled until the Pages Function
-   overwrites the gateway header, Cloudflare rate/body controls are configured,
-   and direct-origin access has been tested. Only then enable the LLM and set
-   `FORM_AI_PUBLIC_API_LIMITS_CONFIGURED=true` as an operator acknowledgement.
-7. For the planned same-origin Pages Function path, keep CORS origins empty
-   and cookies `Secure`/`HttpOnly` with `SameSite=Lax`.
+3. Review `render.yaml` on the intended GitHub branch. It uses the `backend`
+   directory, Python `3.14.10`, the FastAPI entry point `app.main:app`, and
+   `/healthz`. It defines only the existing free Render web service and does
+   not provision a database or Cloudflare resources.
+4. Update the existing `formai-api` Render service/Blueprint; do not create
+   duplicate cloud resources. Preserve the existing Neon connection string,
+   gateway secret, and Cloudflare project configuration.
+5. Apply `FORM_AI_LLM_ENABLED=true` and `FORM_AI_LLM_PROVIDER=demo` from the
+   reviewed Blueprint, then redeploy the existing backend. This enables only
+   the deterministic local provider; it does not call Groq and requires no
+   model API key. Keep `FORM_AI_PUBLIC_API_LIMITS_CONFIGURED=false`.
+6. Keep Groq disabled until Cloudflare rate/body controls and the emergency
+   disable procedure are verified. Do not add a Groq API key for the demo.
+7. For the same-origin Pages Function, keep CORS origins empty and cookies
+   `Secure`/`HttpOnly` with `SameSite=Lax`. After the backend is healthy,
+   verify `/api/health` through Pages reports `conversation_provider: demo`,
+   then run the public synthetic workflow.
 
 Render's free web service can sleep after 15 minutes without traffic, causing
 roughly one-minute cold starts, and its filesystem is ephemeral. Neon Free is
@@ -308,8 +320,9 @@ reviewed.
   trusted, per-IP quotas may be shared across visitors; per-session and global
   quotas continue to apply.
 - Set `FORM_AI_LLM_ENABLED=false` in the backend environment and restart or
-  reload the service to stop new provider requests. Keep the provider key in
-  Render's backend secret store only.
+  reload the service to stop new provider requests. A `demo` provider makes
+  no external model calls. Keep any Groq key in Render's backend secret store
+  only, and do not configure one for the public demo.
 - The global provider guard counts reservations, not tokens or dollars. It is
   not a Groq financial spending cap. Configure provider-side spend controls
   and alerts separately; verify the disable/recovery procedure before demo.

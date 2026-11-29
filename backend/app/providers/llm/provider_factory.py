@@ -7,11 +7,13 @@ from app.providers.llm.groq import GroqProvider
 def create_llm_provider(settings: Settings) -> LanguageModelProvider | None:
     if settings.llm_provider == "none":
         return None
+    if settings.llm_provider == "demo":
+        return DemoConversationProvider()
     if settings.llm_provider == "groq":
         if not settings.has_llm_api_key:
             return DemoConversationProvider()
         return GroqProvider(settings)
     raise RuntimeError(
-        f"LLM provider '{settings.llm_provider}' is not implemented yet. "
-        "Set FORM_AI_LLM_PROVIDER to 'groq' or 'none'."
+        f"Conversation provider '{settings.llm_provider}' is not implemented. "
+        "Set FORM_AI_LLM_PROVIDER to 'demo', 'groq', or 'none'."
     )

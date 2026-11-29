@@ -14,9 +14,13 @@ correct the information before approving a local draft.
 > **Public deployment notice:** FormAI remains a hackathon prototype and is
 > **not a production banking service**. A public demo is hosted at
 > `https://formai-3n8.pages.dev` with a same-origin Cloudflare Pages gateway,
-> FastAPI on Render, and PostgreSQL on Neon. The backend health check and
-> gateway health route are verified; Groq remains disabled. Use only synthetic
-> information, and do not enter real customer, identity, or banking data.
+> FastAPI on Render, and PostgreSQL on Neon. On 2026-11-30, the frontend,
+> backend readiness endpoint, and same-origin gateway health route responded
+> successfully; direct unauthenticated access to the backend API was rejected.
+> The deployed backend reported `conversation_provider: not_configured`, so
+> conversation submission is not currently ready on the public deployment.
+> Groq remains disabled. Use only synthetic information; do not enter real
+> customer, identity, or banking data.
 
 ## The problem
 
@@ -68,7 +72,7 @@ live AI response or extracted application data.
 - **Frontend:** React, TypeScript, Vite, Tailwind CSS, React Router, Lucide,
   Vitest, and Testing Library.
 - **Backend:** Python, FastAPI, Pydantic, SQLAlchemy, SQLite for local
-  development, and PostgreSQL for the prepared Render/Neon deployment.
+  development, and PostgreSQL for Compose and the Render/Neon deployment.
 - **AI provider:** Provider-neutral interface with configurable Groq
   integration using the OpenAI-compatible API.
 - **Speech:** Browser-native Web Speech API when available; no audio upload or
@@ -111,8 +115,7 @@ Requirements: Docker Desktop with the Compose plugin. From a clean clone, run
 in PowerShell:
 
 ```powershell
-Copy-Item .env.example .env
-docker compose up
+docker compose up --build
 ```
 
 Compose builds and starts PostgreSQL, the FastAPI backend, and the production
@@ -207,6 +210,20 @@ $env:PYTHONPATH = "backend"
 
 `backend/requirements-dev.txt` includes the backend test dependencies;
 `backend/requirements.txt` is for runtime installation.
+GitHub Actions runs the frontend tests/build and backend test suite on pushes
+and pull requests.
+
+Full-stack browser tests require Docker Compose to be running at
+`http://127.0.0.1:8080`. Install Playwright's Chromium browser once with
+`npx playwright install chromium`, then run:
+
+```powershell
+npm run test:e2e
+```
+
+The browser suite uses synthetic values and simulated browser speech events.
+It verifies transcript-to-API-to-draft integration but does not test a
+physical microphone or an external browser/platform speech service.
 
 ## Privacy and security
 
@@ -218,9 +235,9 @@ $env:PYTHONPATH = "backend"
 - Session-scoped API access uses a random HttpOnly cookie and CSRF checks. This
   is not named-user login or account-level identity.
 - Production API routes require a server-side gateway secret. The future
-  Cloudflare Pages Function must remove any client-supplied gateway header and
-  inject the secret from its own server-side configuration. The backend is not
-  safe to expose directly.
+  Cloudflare Pages Function removes any client-supplied gateway header and
+  injects the secret from server-side configuration. The backend rejects
+  direct unauthenticated API requests.
 - Rate/usage counts are stored in the application database. The global LLM
   limit counts reserved calls, not tokens or dollars, and is not a hard
   financial spending cap.
@@ -247,19 +264,22 @@ Read [docs/privacy.md](docs/privacy.md) and
 - There is no named-user login, automated session cleanup, or production
   operational monitoring. SQLite remains the local development database and
   does not support a multi-instance deployment.
-- The backend controls have not yet been verified behind Cloudflare. Do not
-  set the operator acknowledgement flag or expose a live provider publicly
-  until the gateway, limits, and emergency disable procedure are verified.
+- The gateway forwards health checks and direct unauthenticated backend API
+  access is rejected, but Cloudflare edge rate/body rules have not been
+  independently verified. Do not enable Groq publicly until those controls
+  and the emergency disable procedure are verified. The current public
+  deployment's conversation provider is not configured; see
+  [deployment notes](docs/deployment.md).
 - No bank integration or real application submission exists.
-- Deployment is not configured for a hosting provider.
+- The public deployment is not currently verified end-to-end for conversation,
+  review, approval, or PDF generation.
 
 ## Future improvements
 
-- Add PostgreSQL, a reviewed migration strategy, durable persistence, backup,
-  restore, and retention procedures.
-- Implement the Cloudflare Pages gateway and verify edge and backend controls,
-  then evaluate authentication, observability, and operational safeguards
-  before any broader deployment.
+- Enable and verify the deterministic demo provider on the existing public
+  backend, then retest the end-to-end flow through the public gateway.
+- Add a reviewed migration strategy, durable persistence, backup, restore, and
+  retention procedures before any use beyond a hackathon demo.
 - Test browser speech behavior and language availability on target devices;
   evaluate optional speech providers only with an explicit privacy review.
 - Improve field guidance and language coverage with accessibility testing from

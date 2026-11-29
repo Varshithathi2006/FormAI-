@@ -45,10 +45,8 @@ services:
       - key: FORM_AI_GLOBAL_LLM_PERIOD_SECONDS
         value: '86400'
       - key: FORM_AI_LLM_ENABLED
-        value: 'false'
+        value: 'true'
       - key: FORM_AI_PUBLIC_API_LIMITS_CONFIGURED
         value: 'false'
       - key: FORM_AI_LLM_PROVIDER
-        value: groq
-      - key: FORM_AI_LLM_API_KEY
-        sync: false
+        value: demo

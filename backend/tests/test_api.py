@@ -1,5 +1,6 @@
 from datetime import datetime, timedelta, timezone
 
+import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
@@ -262,6 +263,216 @@ def test_keyless_default_provider_supports_hindi_confirmation_flow(tmp_path) -> 
     assert confirmation.json()["application"]["confirmed_fields"] == ["full_name"]
     assert "जन्मतिथि" in confirmation.json()["next_question"]
     assert application.state.conversation_provider.mode == "demo"
+
+
+def test_explicit_demo_provider_is_healthy_and_processes_messages(tmp_path) -> None:
+    from app.core.config import Settings
+    from app.main import create_app
+    from fastapi.testclient import TestClient
+
+    config = Settings(
+        _env_file=None,
+        database_url=f"sqlite:///{(tmp_path / 'explicit-demo.sqlite').as_posix()}",
+        cors_origins="http://localhost:5173",
+        llm_provider="demo",
+        llm_api_key="",
+    )
+    application = create_app(config)
+    with TestClient(application) as test_client:
+        csrf = test_client.get("/api/csrf").json()["csrf_token"]
+        headers = {"X-CSRF-Token": csrf}
+        created = test_client.post(
+            "/api/sessions",
+            json={"selected_language": "en"},
+            headers=headers,
+        )
+        session_id = created.json()["id"]
+        test_client.post(
+            f"/api/sessions/{session_id}/consent",
+            json={"consent_given": True},
+            headers=headers,
+        )
+        response = test_client.post(
+            f"/api/sessions/{session_id}/messages",
+            json={"content": "My name is Demo User"},
+            headers=headers,
+        )
+        health = test_client.get("/api/health")
+
+    assert health.json()["conversation_provider"] == "demo"
+    assert response.status_code == 200
+    assert response.json()["extracted_values"]["full_name"] == "Demo User"
+    assert application.state.conversation_provider.mode == "demo"
+
+
+@pytest.mark.parametrize(
+    (
+        "language",
+        "message",
+        "expected_name",
+        "expected_address",
+        "expected_city",
+        "expected_state",
+        "expected_occupation",
+        "correction",
+        "expected_corrected_name",
+        "readback_text",
+    ),
+    [
+        (
+            "en",
+            "My name is Demo User. My date of birth is 15/04/1998. "
+            "My mobile number is 9876543210. My address is 12 Demo Road. "
+            "My city is Chennai. My state is Tamil Nadu. "
+            "My occupation is teaching. My account type is savings.",
+            "Demo User",
+            "12 Demo Road",
+            "Chennai",
+            "Tamil Nadu",
+            "teaching",
+            "Actually, my name is Updated Demo User.",
+            "Updated Demo User",
+            "Is that correct?",
+        ),
+        (
+            "ta",
+            "என் பெயர் மாதிரி பயனர். பிறந்த தேதி 15/04/1998. "
+            "கைபேசி எண் 9876543210. என் முகவரி 12 மாதிரி சாலை. "
+            "நகரம் சென்னை. மாநிலம் தமிழ்நாடு. தொழில் கற்பித்தல். "
+            "கணக்கு வகை சேமிப்பு.",
+            "மாதிரி பயனர்",
+            "12 மாதிரி சாலை",
+            "சென்னை",
+            "தமிழ்நாடு",
+            "கற்பித்தல்",
+            "திருத்தம் என் பெயர் புதுப்பிக்கப்பட்ட பயனர்.",
+            "புதுப்பிக்கப்பட்ட பயனர்",
+            "இது சரியா?",
+        ),
+        (
+            "hi",
+            "मेरा नाम डेमो उपयोगकर्ता है। जन्मतिथि 15/04/1998। "
+            "मोबाइल नंबर 9876543210। मेरा पता 12 नमूना सड़क। "
+            "शहर चेन्नई। राज्य तमिलनाडु। पेशा शिक्षक। "
+            "खाते का प्रकार बचत खाता।",
+            "डेमो उपयोगकर्ता",
+            "12 नमूना सड़क",
+            "चेन्नई",
+            "तमिलनाडु",
+            "शिक्षक",
+            "असल में मेरा नाम संशोधित उपयोगकर्ता है।",
+            "संशोधित उपयोगकर्ता",
+            "क्या यह सही है?",
+        ),
+        (
+            "ml",
+            "എന്റെ പേര് മാതൃക ഉപയോക്താവ് ആണ്. ജനനത്തീയതി 15/04/1998. "
+            "മൊബൈൽ നമ്പർ 9876543210. എന്റെ വിലാസം 12 മാതൃക റോഡ്. "
+            "നഗരം ചെന്നൈ. സംസ്ഥാനം തമിഴ്നാട്. തൊഴിൽ അധ്യാപനം. "
+            "അക്കൗണ്ട് തരം സേവിംഗ്സ്.",
+            "മാതൃക ഉപയോക്താവ്",
+            "12 മാതൃക റോഡ്",
+            "ചെന്നൈ",
+            "തമിഴ്നാട്",
+            "അധ്യാപനം",
+            "തിരുത്ത് എന്റെ പേര് പുതുക്കിയ ഉപയോക്താവ് ആണ്.",
+            "പുതുക്കിയ ഉപയോക്താവ്",
+            "ശരിയാണോ?",
+        ),
+        (
+            "te",
+            "నా పేరు నమూనా వినియోగదారు. పుట్టిన తేదీ 15/04/1998. "
+            "మొబైల్ నంబర్ 9876543210. నా చిరునామా 12 నమూనా రోడ్. "
+            "నగరం చెన్నై. రాష్ట్రం తమిళనాడు. వృత్తి బోధన. "
+            "ఖాతా రకం పొదుపు.",
+            "నమూనా వినియోగదారు",
+            "12 నమూనా రోడ్",
+            "చెన్నై",
+            "తమిళనాడు",
+            "బోధన",
+            "సవరణ నా పేరు నవీకరించిన వినియోగదారు.",
+            "నవీకరించిన వినియోగదారు",
+            "సరైనదా?",
+        ),
+    ],
+)
+def test_keyless_multilingual_conversation_extracts_persists_and_corrects(
+    tmp_path,
+    language: str,
+    message: str,
+    expected_name: str,
+    expected_address: str,
+    expected_city: str,
+    expected_state: str,
+    expected_occupation: str,
+    correction: str,
+    expected_corrected_name: str,
+    readback_text: str,
+) -> None:
+    from app.core.config import Settings
+    from app.main import create_app
+
+    config = Settings(
+        _env_file=None,
+        database_url=f"sqlite:///{(tmp_path / f'{language}-conversation.sqlite').as_posix()}",
+        cors_origins="http://localhost:5173",
+        llm_provider="groq",
+        llm_api_key="",
+    )
+    application = create_app(config)
+    with TestClient(application) as test_client:
+        csrf = test_client.get("/api/csrf").json()["csrf_token"]
+        headers = {"X-CSRF-Token": csrf}
+        created = test_client.post(
+            "/api/sessions",
+            json={"selected_language": language},
+            headers=headers,
+        )
+        session_id = created.json()["id"]
+        consent = test_client.post(
+            f"/api/sessions/{session_id}/consent",
+            json={"consent_given": True},
+            headers=headers,
+        )
+        extracted = test_client.post(
+            f"/api/sessions/{session_id}/messages",
+            json={"content": message},
+            headers=headers,
+        )
+        corrected = test_client.post(
+            f"/api/sessions/{session_id}/messages",
+            json={"content": correction},
+            headers=headers,
+        )
+        persisted = test_client.get(
+            f"/api/sessions/{session_id}/application",
+            headers=headers,
+        )
+
+    assert created.status_code == 201
+    assert consent.status_code == 201
+    assert application.state.conversation_provider.mode == "demo"
+    assert extracted.status_code == 200
+    first_result = extracted.json()
+    assert first_result["extracted_values"] == {
+        "full_name": expected_name,
+        "date_of_birth": "1998-04-15",
+        "mobile_number": "9876543210",
+        "address": expected_address,
+        "city": expected_city,
+        "state": expected_state,
+        "occupation": expected_occupation,
+        "account_type": "savings",
+    }
+    assert readback_text in first_result["assistant_response"]
+    assert corrected.status_code == 200
+    corrected_result = corrected.json()
+    assert corrected_result["extracted_values"]["full_name"] == expected_corrected_name
+    assert corrected_result["application"]["application_data"]["full_name"] == expected_corrected_name
+    assert corrected_result["application"]["application_data"]["mobile_number"] == "9876543210"
+    assert corrected_result["application"]["application_data"]["city"] == expected_city
+    assert persisted.status_code == 200
+    assert persisted.json()["application_data"]["full_name"] == expected_corrected_name
 
 
 def test_application_patch_schema_validation_and_approval(

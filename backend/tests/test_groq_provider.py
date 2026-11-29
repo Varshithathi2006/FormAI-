@@ -41,6 +41,22 @@ def test_groq_defaults_are_configurable_and_api_key_is_secret() -> None:
     assert isinstance(create_llm_provider(configured), GroqProvider)
 
 
+def test_explicit_demo_provider_never_uses_a_configured_groq_key() -> None:
+    config = Settings(
+        _env_file=None,
+        llm_provider="demo",
+        llm_api_key="test-groq-key",
+    )
+    production = production_settings(
+        llm_provider="demo",
+        llm_enabled=True,
+        public_api_limits_configured=False,
+    )
+
+    assert isinstance(create_llm_provider(config), DemoConversationProvider)
+    assert isinstance(create_llm_provider(production), DemoConversationProvider)
+
+
 def test_production_requires_secure_session_cookies() -> None:
     with pytest.raises(ValidationError, match="Production requires secure session cookies"):
         Settings(_env_file=None, environment="production")
