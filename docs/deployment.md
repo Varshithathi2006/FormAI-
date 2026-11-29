@@ -52,7 +52,8 @@ Backend controls implemented in this phase:
   use the same response. Never send this value from browser JavaScript.
 - Request bodies are capped at 64 KiB by default, including chunked requests
   without `Content-Length`.
-- Session creation defaults to 10 attempts per IP per hour.
+- Session creation allows 30 attempts per IP per hour in the Render demo
+  configuration (the local application default remains 10).
 - Conversation requests default to 30 per IP and 20 per session per 10-minute
   window.
 - A session can reserve at most 50 conversation turns over its lifetime.
@@ -191,7 +192,7 @@ does not require a gateway secret, but production always does.
 | `FORM_AI_MAX_REQUEST_BODY_BYTES` | Defaults to `65536` (64 KiB); allowed range is 1 KiB–1 MiB. |
 | `FORM_AI_TRUSTED_PROXY_IPS` | Empty by default. Comma-separated trusted proxy IPs/CIDRs. Only when the direct peer matches this list will the configured client-IP header be trusted. |
 | `FORM_AI_TRUSTED_PROXY_HEADER` | `cf-connecting-ip` by default; alternatively `x-real-ip`. Only trust it when `FORM_AI_TRUSTED_PROXY_IPS` is correctly configured for the direct proxy. |
-| `FORM_AI_SESSION_CREATION_RATE_LIMIT` | Defaults to 10 per IP. |
+| `FORM_AI_SESSION_CREATION_RATE_LIMIT` | Defaults to 10 per IP in local configuration; the Render demo Blueprint sets 30 per IP. |
 | `FORM_AI_SESSION_CREATION_RATE_WINDOW_SECONDS` | Defaults to 3600 seconds. |
 | `FORM_AI_CONVERSATION_IP_RATE_LIMIT` | Defaults to 30 requests per IP per window. |
 | `FORM_AI_CONVERSATION_SESSION_RATE_LIMIT` | Defaults to 20 requests per session per window. |

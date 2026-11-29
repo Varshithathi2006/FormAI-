@@ -29,7 +29,7 @@ services:
       - key: FORM_AI_TRUSTED_PROXY_IPS
         value: ''
       - key: FORM_AI_SESSION_CREATION_RATE_LIMIT
-        value: '10'
+        value: '30'
       - key: FORM_AI_SESSION_CREATION_RATE_WINDOW_SECONDS
         value: '3600'
       - key: FORM_AI_CONVERSATION_IP_RATE_LIMIT
