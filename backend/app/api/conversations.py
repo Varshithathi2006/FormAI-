@@ -66,6 +66,13 @@ async def post_message(
     session = get_session_or_404(db, session_id)
     require_consent(session.consent_status)
     config = request_context.app.state.settings
+    request_id = request_context.state.request_id
+    logger.info(
+        "conversation_request_received request_id=%s provider=%s message_chars=%d",
+        request_id,
+        getattr(provider, "mode", config.llm_provider) if provider else "unavailable",
+        len(request.content),
+    )
     client_ip = client_ip_for_request(request_context, config)
     allowed, retry_after = reserve_window_counter(
         db,
@@ -141,12 +148,17 @@ async def post_message(
             headers={"Retry-After": str(retry_after)},
         )
     started_at = perf_counter()
-    request_id = request_context.state.request_id
     try:
-        result = await process_message(db, session, request, provider)
+        result = await process_message(
+            db,
+            session,
+            request,
+            provider,
+            request_id=request_id,
+        )
     except GroqProviderError as error:
         logger.warning(
-            "conversation_processing_failed request_id=%s provider=groq category=%s duration_ms=%.0f",
+            "conversation_processing_failed request_id=%s stage=provider provider=groq category=%s duration_ms=%.0f",
             request_id,
             error.code,
             (perf_counter() - started_at) * 1000,
@@ -158,16 +170,24 @@ async def post_message(
     except HTTPException as error:
         detail = error.detail if isinstance(error.detail, dict) else {}
         logger.warning(
-            "conversation_processing_failed request_id=%s provider=active category=%s duration_ms=%.0f",
+            "conversation_processing_failed request_id=%s stage=processing provider=active category=%s",
             request_id,
             detail.get("code", "request_rejected"),
-            (perf_counter() - started_at) * 1000,
         )
         raise
     logger.info(
-        "conversation_processing_completed request_id=%s provider=active stage=%s duration_ms=%.0f",
+        "conversation_processing_completed request_id=%s provider=active stage=%s extracted_field_count=%d accepted_field_count=%d populated_field_count=%d validation_status=%s state_sync=persisted duration_ms=%.0f",
         request_id,
         result.conversation_stage,
+        len(result.extracted_fields),
+        len(result.extracted_values),
+        sum(
+            value not in (None, "")
+            for value in result.application.application_data.model_dump(
+                mode="json"
+            ).values()
+        ),
+        result.application.validation_status,
         (perf_counter() - started_at) * 1000,
     )
     return result

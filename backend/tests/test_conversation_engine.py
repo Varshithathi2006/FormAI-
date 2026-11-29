@@ -4,6 +4,7 @@ from sqlalchemy import select
 from app.models.application import ApplicationDraft
 from app.models.extraction import ConversationExtraction
 from app.models.message import ConversationMessage
+from app.providers.llm.demo import DemoConversationProvider
 from app.schemas.conversation import ExtractedField, ProviderConversationResult
 
 
@@ -34,6 +35,59 @@ def _field(
         status=status,
         needs_clarification=needs_clarification,
     )
+
+
+def test_demo_multifield_extraction_persists_partial_data_and_correction(
+    client: TestClient,
+    consented_session: str,
+) -> None:
+    client.app.state.conversation_provider = DemoConversationProvider()
+    session_path = f"/api/sessions/{consented_session}"
+    message = (
+        "My full name is Demo User and my date of birth is 11 [unclear] 2006, "
+        "mobile number is 9360 445442, address is 44 Demo Road, "
+        "city is Chennai, state is Tamil Nadu, occupation is engineering, "
+        "account type is savings."
+    )
+
+    response = client.post(f"{session_path}/messages", json={"content": message})
+
+    assert response.status_code == 200
+    result = response.json()
+    assert result["extracted_values"] == {
+        "full_name": "Demo User",
+        "mobile_number": "9360445442",
+        "address": "44 Demo Road",
+        "city": "Chennai",
+        "state": "Tamil Nadu",
+        "occupation": "engineering",
+        "account_type": "savings",
+    }
+    assert result["application"]["application_data"]["date_of_birth"] is None
+    assert "date_of_birth" in result["needs_clarification"]
+    assert result["next_question"] == (
+        "What is your date of birth? Please say day, month, and year."
+    )
+    assert result["assistant_response"] == result["next_question"]
+    assert result["application"]["field_status"]["date_of_birth"]["status"] == "invalid"
+    assert result["application"]["validation_errors"]["date_of_birth"]
+
+    persisted = client.get(f"{session_path}/application").json()
+    assert persisted["application_data"]["full_name"] == "Demo User"
+    assert persisted["application_data"]["mobile_number"] == "9360445442"
+    assert persisted["application_data"]["occupation"] == "engineering"
+    assert persisted["application_data"]["date_of_birth"] is None
+
+    corrected = client.post(
+        f"{session_path}/messages",
+        json={"content": "Actually, my full name is Updated Demo."},
+    )
+    assert corrected.status_code == 200
+    corrected_draft = client.get(f"{session_path}/application").json()
+    assert corrected_draft["application_data"]["full_name"] == "Updated Demo"
+    assert corrected_draft["application_data"]["mobile_number"] == "9360445442"
+    assert corrected_draft["application_data"]["occupation"] == "engineering"
+    assert corrected_draft["application_data"]["date_of_birth"] is None
 
 
 def test_extracts_multiple_fields_and_never_derives_dob_from_age(

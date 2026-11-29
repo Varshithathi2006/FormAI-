@@ -83,7 +83,11 @@ def update_application(
                 "fields": sorted(unknown_fields),
             },
         )
-    merged = {**(draft.application_data or {}), **data}
+    normalized_data = {
+        field_id: None if isinstance(value, str) and not value.strip() else value
+        for field_id, value in data.items()
+    }
+    merged = {**(draft.application_data or {}), **normalized_data}
     try:
         validated = ApplicationData.model_validate(merged)
     except ValidationError as error:

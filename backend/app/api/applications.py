@@ -1,4 +1,6 @@
-from fastapi import APIRouter, Depends
+import logging
+
+from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 
 from app.api.dependencies import get_db
@@ -25,6 +27,7 @@ router = APIRouter(
     tags=["applications"],
     dependencies=[Depends(require_session_access)],
 )
+logger = logging.getLogger(__name__)
 
 
 @router.get("/schema", response_model=list[FieldDefinition])
@@ -43,16 +46,38 @@ def get_application(session_id: str, db: Session = Depends(get_db)) -> Applicati
 def patch_application(
     session_id: str,
     request: ApplicationUpdate,
+    http_request: Request,
     db: Session = Depends(get_db),
 ) -> ApplicationResponse:
     session = get_session_or_404(db, session_id)
     require_consent(session.consent_status)
-    return update_application(
-        db,
-        session,
-        request.data,
-        request.confirmed_fields,
+    request_id = http_request.state.request_id
+    try:
+        application = update_application(
+            db,
+            session,
+            request.data,
+            request.confirmed_fields,
+        )
+    except HTTPException as error:
+        detail = error.detail if isinstance(error.detail, dict) else {}
+        logger.warning(
+            "application_update_failed request_id=%s stage=validation category=%s",
+            request_id,
+            detail.get("code", "request_rejected"),
+        )
+        raise
+    logger.info(
+        "application_update_completed request_id=%s stage=persistence input_field_count=%d populated_field_count=%d validation_status=%s state_sync=persisted",
+        request_id,
+        len(request.data),
+        sum(
+            value not in (None, "")
+            for value in application.application_data.model_dump(mode="json").values()
+        ),
+        application.validation_status,
     )
+    return application
 
 
 @router.post("/validate", response_model=ValidationResponse)

@@ -156,6 +156,33 @@ def test_conversation_messages_persist_and_return_structured_application(
     ]
 
 
+def test_blank_form_values_can_be_saved_before_conversation(
+    client: TestClient,
+    consented_session: str,
+) -> None:
+    blank_fields = {
+        "full_name": "",
+        "date_of_birth": "",
+        "mobile_number": "",
+        "address": "",
+        "city": "",
+        "state": "",
+        "occupation": "",
+        "account_type": "",
+    }
+
+    response = client.patch(
+        f"/api/sessions/{consented_session}/application",
+        json={"data": blank_fields, "confirmed_fields": []},
+    )
+
+    assert response.status_code == 200
+    result = response.json()
+    assert set(result["missing_fields"]) == set(blank_fields)
+    assert result["validation_errors"] == {}
+    assert all(value is None for value in result["application_data"].values())
+
+
 def test_message_provider_is_not_faked_when_unconfigured(tmp_path) -> None:
     from app.core.config import Settings
     from app.main import create_app

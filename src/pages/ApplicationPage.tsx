@@ -114,6 +114,19 @@ export default function ApplicationPage() {
     }
   }, [messages, isSending])
 
+  const syncApplication = (draft: ApplicationDraft) => {
+    setApplication(draft)
+    setConfirmedFields(draft.confirmed_fields)
+    setValues(
+      Object.fromEntries(
+        schema.map((field) => [
+          field.id,
+          draft.application_data[field.id] ?? '',
+        ]),
+      ),
+    )
+  }
+
   if (isRestoring) {
     return <p className="workflow-status">{text(language, 'restoringSession')}</p>
   }
@@ -127,16 +140,7 @@ export default function ApplicationPage() {
     setIsSaving(true)
     try {
       const updated = await updateApplication(session.id, values, confirmedFields)
-      setApplication(updated)
-      setConfirmedFields(updated.confirmed_fields)
-      setValues(
-        Object.fromEntries(
-          schema.map((field) => [
-            field.id,
-            updated.application_data[field.id] ?? '',
-          ]),
-        ),
-      )
+      syncApplication(updated)
       return true
     } catch (saveError) {
       setPageError(
@@ -164,28 +168,31 @@ export default function ApplicationPage() {
     let messageProcessed = false
     try {
       const savedDraft = await updateApplication(session.id, values, confirmedFields)
-      setApplication(savedDraft)
-      setConfirmedFields(savedDraft.confirmed_fields)
+      syncApplication(savedDraft)
       const result = await sendMessage(session.id, content)
       messageProcessed = true
       setMessageText('')
-      setApplication(result.application)
-      setConfirmedFields(result.application.confirmed_fields)
-      setValues(
-        Object.fromEntries(
-          schema.map((field) => [
-            field.id,
-            result.application.application_data[field.id] ?? '',
-          ]),
-        ),
-      )
+      syncApplication(result.application)
     } catch (sendError) {
-      const reason =
+      let reason =
         sendError instanceof ApiError
           ? sendError.message
           : 'FormAI could not process that message.'
+      try {
+        syncApplication(await fetchApplication(session.id))
+      } catch {
+        reason = `${reason} The saved draft could not be refreshed.`
+      }
+      try {
+        const history = await fetchMessages(session.id)
+        setMessages(history.messages)
+      } catch {
+        setHistoryError(
+          'The message result is uncertain because conversation history could not be refreshed.',
+        )
+      }
       setPageError(
-        `${reason} Your text is still here. Check the conversation history before sending it again.`,
+        `${reason} Your text is still here. Check the refreshed draft and conversation history before sending it again.`,
       )
     } finally {
       setIsSending(false)

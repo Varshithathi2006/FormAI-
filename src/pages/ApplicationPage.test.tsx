@@ -251,6 +251,74 @@ describe('ApplicationPage', () => {
     expect(mocks.speechReset).toHaveBeenCalledOnce()
   })
 
+  it('sends a complete voice transcript and populates fields from the returned draft', async () => {
+    const transcript =
+      'My full name is Demo User and my mobile number is 9360 445442, occupation is engineering.'
+    mocks.useSpeechRecognition.mockReturnValue({
+      state: { status: 'transcript' },
+      transcript,
+      isSupported: true,
+      start: mocks.speechStart,
+      stop: mocks.speechStop,
+      cancel: mocks.speechCancel,
+      reset: mocks.speechReset,
+    })
+    mocks.sendMessage.mockResolvedValueOnce({
+      assistant_message: 'I noted your details.',
+      assistant_response: 'I noted your details.',
+      application_data: { full_name: 'Demo User', occupation: 'engineering' },
+      extracted_fields: [
+        {
+          field_name: 'full_name',
+          value: 'Demo User',
+          confidence: 0.96,
+          evidence: 'My full name is Demo User',
+          status: 'new',
+          needs_clarification: false,
+        },
+        {
+          field_name: 'occupation',
+          value: 'engineering',
+          confidence: 0.96,
+          evidence: 'occupation is engineering',
+          status: 'new',
+          needs_clarification: false,
+        },
+      ],
+      extracted_values: { full_name: 'Demo User', occupation: 'engineering' },
+      field_confidence: { full_name: 0.96, occupation: 0.96 },
+      application: makeDraft(
+        { full_name: 'Demo User', occupation: 'engineering' },
+        ['full_name', 'occupation'],
+      ),
+      missing_fields: [],
+      validation_errors: {},
+      needs_confirmation: [],
+      needs_clarification: [],
+      removed_fields: [],
+      next_question: null,
+      conversation_stage: 'REVIEW_REQUIRED',
+      completion_percentage: 100,
+      required_fields_completed: ['full_name', 'occupation'],
+      optional_fields_completed: [],
+    })
+    renderApplication()
+
+    const messageBox = await screen.findByLabelText('Your message')
+    await waitFor(() => expect(messageBox).toHaveValue(transcript))
+    fireEvent.click(screen.getByRole('button', { name: 'Send message' }))
+
+    await waitFor(() => {
+      expect(mocks.sendMessage).toHaveBeenCalledWith(session.id, transcript)
+    })
+    expect(
+      document.querySelector<HTMLInputElement>('#application-full_name'),
+    ).toHaveValue('Demo User')
+    expect(
+      document.querySelector<HTMLInputElement>('#application-occupation'),
+    ).toHaveValue('engineering')
+  })
+
   it('uses the selected language locale when starting speech recognition', async () => {
     renderApplication()
     await screen.findByLabelText('Your message')
@@ -301,9 +369,35 @@ describe('ApplicationPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Send message' }))
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
-      'Check the conversation history before sending it again.',
+      'Check the refreshed draft and conversation history before sending it again.',
     )
     expect(messageBox).toHaveValue('Please help me.')
+  })
+
+  it('refreshes the authoritative draft after a send error without discarding text', async () => {
+    const refreshedDraft = makeDraft(
+      { full_name: 'Updated Demo', occupation: 'Engineer' },
+      ['occupation'],
+    )
+    mocks.fetchApplication
+      .mockResolvedValueOnce(currentDraft)
+      .mockResolvedValueOnce(refreshedDraft)
+    mocks.sendMessage.mockRejectedValue(
+      new ApiError('The request could not be completed.', 500, 'request_failed'),
+    )
+    renderApplication()
+
+    const messageBox = await screen.findByLabelText('Your message')
+    fireEvent.change(messageBox, { target: { value: 'Please continue.' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Send message' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Check the refreshed draft and conversation history before sending it again.',
+    )
+    expect(messageBox).toHaveValue('Please continue.')
+    expect(
+      document.querySelector<HTMLInputElement>('#application-full_name'),
+    ).toHaveValue('Updated Demo')
   })
 
   it('resets the saved session from the application page', async () => {

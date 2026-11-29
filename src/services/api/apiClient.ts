@@ -118,6 +118,12 @@ function getUserFacingError(
       return 'The conversation service could not understand this language reliably. No message was saved; try simpler wording or contact your bank for help.'
     case 'application_not_ready':
       return 'Some required details still need attention before this draft can be approved.'
+    case 'invalid_application_data':
+      return 'One draft value is not in an accepted format. Review the highlighted field; other saved details are kept.'
+    case 'unknown_fields':
+      return 'The draft contains a field this version cannot process. Your saved information is kept; refresh the draft and retry.'
+    case 'sensitive_information_not_allowed':
+      return 'Remove identity-document numbers or banking credentials from the highlighted fields. Other saved details are kept.'
     case 'session_not_found':
       return 'This saved session is no longer available. Start a new application to continue.'
     case 'session_authentication_required':

@@ -1,11 +1,12 @@
 import re
 import unicodedata
+from datetime import date
 
 from app.schemas.conversation import ExtractedField, ProviderConversationResult
 from app.schemas.form_fields import APPLICATION_FIELDS
 
 _FIELD_ORDER = [field.id for field in APPLICATION_FIELDS]
-_MOBILE = re.compile(r"(?<!\d)(?:\+?91[\s-]?)?[6-9]\d{9}(?!\d)")
+_MOBILE = re.compile(r"(?<!\d)(?:\+?91[\s-]?)?[6-9][\d\s-]{8,14}\d(?!\d)")
 _DATE = re.compile(r"(?<!\d)(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})(?!\d)")
 _DATE_ISO = re.compile(r"(?<!\d)(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})(?!\d)")
 _NAME_PATTERNS = {
@@ -29,6 +30,81 @@ _SAVINGS_TERMS = {
     "ml": ("സേവിംഗ്സ്", "സമ്പാദ്യ"),
     "te": ("పొదుపు", "సేవింగ్స్"),
 }
+_FIELD_MARKERS = {
+    "en": {
+        "full_name": re.compile(r"(?:my\s+)?(?:full\s+)?name\s*(?:is|:)\s*", re.I),
+        "date_of_birth": re.compile(
+            r"(?:my\s+)?(?:date\s+of\s+birth|birth\s+date|dob)\s*(?:is|:)?\s*",
+            re.I,
+        ),
+        "mobile_number": re.compile(
+            r"(?:my\s+)?(?:mobile(?:\s+phone)?|phone|contact)\s*"
+            r"(?:number|no\.?)?\s*(?:is|:)?\s*",
+            re.I,
+        ),
+        "address": re.compile(
+            r"(?:my\s+)?address\s*(?:is|:)?\s*|\bi\s+live\s+at\s+",
+            re.I,
+        ),
+        "city": re.compile(
+            r"(?:my\s+)?(?:city|town|village)\s*(?:is|:)?\s*|\bi\s+live\s+in\s+",
+            re.I,
+        ),
+        "state": re.compile(r"(?:my\s+)?state\s*(?:is|:)?\s*", re.I),
+        "occupation": re.compile(
+            r"(?:my\s+)?(?:occupation|profession|work)\s*(?:is|:)?\s*"
+            r"|\bi\s+work\s+as\s+",
+            re.I,
+        ),
+        "account_type": re.compile(
+            r"(?:my\s+)?account\s+type\s*(?:is|:)?\s*", re.I
+        ),
+    },
+    "hi": {
+        "full_name": re.compile(r"(?:मेरा पूरा नाम|मेरा नाम)\s*(?:है)?\s*"),
+        "date_of_birth": re.compile(r"(?:जन्मतिथि|जन्म की तारीख)\s*(?:है)?\s*"),
+        "mobile_number": re.compile(r"(?:मोबाइल नंबर|फोन नंबर)\s*(?:है)?\s*"),
+        "address": re.compile(r"(?:मेरा पता|पता)\s*(?:है)?\s*"),
+        "city": re.compile(r"(?:शहर|गाँव|गांव)\s*(?:है)?\s*"),
+        "state": re.compile(r"(?:राज्य)\s*(?:है)?\s*"),
+        "occupation": re.compile(r"(?:पेशा|काम)\s*(?:है)?\s*"),
+        "account_type": re.compile(r"(?:खाते का प्रकार|खाता)\s*(?:है)?\s*"),
+    },
+    "ta": {
+        "full_name": re.compile(r"(?:என் முழுப் பெயர்|என் பெயர்)\s*(?:என்பது)?\s*"),
+        "date_of_birth": re.compile(r"(?:பிறந்த தேதி|பிறந்தநாள்)\s*(?:என்பது)?\s*"),
+        "mobile_number": re.compile(r"(?:கைபேசி எண்|மொபைல் எண்)\s*(?:என்பது)?\s*"),
+        "address": re.compile(r"(?:என் முகவரி|முகவரி)\s*(?:என்பது)?\s*"),
+        "city": re.compile(r"(?:நகரம்|ஊர்|கிராமம்)\s*(?:என்பது)?\s*"),
+        "state": re.compile(r"(?:மாநிலம்)\s*(?:என்பது)?\s*"),
+        "occupation": re.compile(r"(?:தொழில்|வேலை)\s*(?:என்பது)?\s*"),
+        "account_type": re.compile(r"(?:கணக்கு வகை|கணக்கு)\s*(?:என்பது)?\s*"),
+    },
+    "ml": {
+        "full_name": re.compile(r"(?:എന്റെ പൂർണ്ണ പേര്|എന്റെ പേര്)\s*(?:ആണ്)?\s*"),
+        "date_of_birth": re.compile(r"(?:ജനനത്തീയതി|ജനിച്ച തീയതി)\s*(?:ആണ്)?\s*"),
+        "mobile_number": re.compile(r"(?:മൊബൈൽ നമ്പർ|ഫോൺ നമ്പർ)\s*(?:ആണ്)?\s*"),
+        "address": re.compile(r"(?:എന്റെ വിലാസം|വിലാസം)\s*(?:ആണ്)?\s*"),
+        "city": re.compile(r"(?:നഗരം|പട്ടണം|ഗ്രാമം)\s*(?:ആണ്)?\s*"),
+        "state": re.compile(r"(?:സംസ്ഥാനം)\s*(?:ആണ്)?\s*"),
+        "occupation": re.compile(r"(?:തൊഴിൽ|ജോലി)\s*(?:ആണ്)?\s*"),
+        "account_type": re.compile(r"(?:അക്കൗണ്ട് തരം|അക്കൗണ്ട്)\s*(?:ആണ്)?\s*"),
+    },
+    "te": {
+        "full_name": re.compile(r"(?:నా పూర్తి పేరు|నా పేరు)\s*(?:అని)?\s*"),
+        "date_of_birth": re.compile(r"(?:పుట్టిన తేదీ|జన్మ తేదీ)\s*(?:అని)?\s*"),
+        "mobile_number": re.compile(r"(?:మొబైల్ నంబర్|ఫోన్ నంబర్)\s*(?:అని)?\s*"),
+        "address": re.compile(r"(?:నా చిరునామా|చిరునామా)\s*(?:అని)?\s*"),
+        "city": re.compile(r"(?:నగరం|పట్టణం|గ్రామం)\s*(?:అని)?\s*"),
+        "state": re.compile(r"(?:రాష్ట్రం)\s*(?:అని)?\s*"),
+        "occupation": re.compile(r"(?:వృత్తి|పని)\s*(?:అని)?\s*"),
+        "account_type": re.compile(r"(?:ఖాతా రకం|ఖాతా)\s*(?:అని)?\s*"),
+    },
+}
+_DATE_WITH_SPACES = re.compile(
+    r"(?<!\d)(\d{1,2})\s+(\d{1,2})\s+(\d{4})(?!\d)"
+)
+_AMBIGUOUS_VALUE = re.compile(r"\b(?:unclear|unknown|inaudible|not sure)\b|[?…]")
 
 _QUESTIONS = {
     "en": {
@@ -125,6 +201,134 @@ def _normalize_digits(value: str) -> str:
     )
 
 
+def _clean_labeled_value(value: str, language: str) -> str:
+    cleaned = value.strip(" \t\r\n,;.!?।")
+    cleaned = re.sub(r"^(?:and|then)\s+", "", cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(r"\s+(?:and|then)$", "", cleaned, flags=re.IGNORECASE)
+    endings = {
+        "hi": r"\s+(?:है|हैं|हूँ)$",
+        "ta": r"\s+(?:என்று|ஆகும்)$",
+        "ml": r"\s+(?:ആണ്|ആകുന്നു)$",
+        "te": r"\s+(?:అని|ఉంది)$",
+    }
+    if language in endings:
+        cleaned = re.sub(endings[language], "", cleaned)
+    return cleaned.strip()
+
+
+def _date_value(value: str) -> str | None:
+    normalized = _normalize_digits(value)
+    match = _DATE_ISO.search(normalized)
+    if match:
+        year, month, day = (int(part) for part in match.groups())
+    else:
+        match = _DATE.search(normalized) or _DATE_WITH_SPACES.search(normalized)
+        if not match:
+            return None
+        day, month, year = (int(part) for part in match.groups())
+    try:
+        return date(year, month, day).isoformat()
+    except ValueError:
+        return None
+
+
+def _field_value(field_id: str, raw_value: str) -> tuple[str, bool]:
+    if field_id == "date_of_birth":
+        parsed_date = _date_value(raw_value)
+        if parsed_date and not _AMBIGUOUS_VALUE.search(raw_value):
+            return parsed_date, False
+        return raw_value, True
+    if field_id == "mobile_number":
+        digits = re.sub(r"\D", "", _normalize_digits(raw_value))
+        if len(digits) == 12 and digits.startswith("91"):
+            digits = digits[2:]
+        if (
+            len(digits) == 10
+            and digits[0] in "6789"
+            and not _AMBIGUOUS_VALUE.search(raw_value)
+        ):
+            return digits, False
+        return raw_value, True
+    if field_id == "account_type":
+        if any(term in raw_value.casefold() for term in _SAVINGS_TERMS["en"]):
+            return "savings", False
+        if any(
+            term in raw_value.casefold()
+            for language_terms in _SAVINGS_TERMS.values()
+            for term in language_terms
+        ):
+            return "savings", False
+        return raw_value, True
+    if field_id == "full_name" and not raw_value:
+        return raw_value, True
+    return raw_value, bool(_AMBIGUOUS_VALUE.search(raw_value))
+
+
+def _extract_labeled_fields(
+    message: str,
+    language: str,
+    application_data: dict[str, object],
+) -> list[ExtractedField]:
+    markers = _FIELD_MARKERS.get(language, _FIELD_MARKERS["en"])
+    matches: list[tuple[int, int, str]] = []
+    for field_id, pattern in markers.items():
+        match = pattern.search(message)
+        if match:
+            matches.append((match.start(), match.end(), field_id))
+
+    account_marker_present = any(field_id == "account_type" for _, _, field_id in matches)
+    if not account_marker_present:
+        for language_terms in _SAVINGS_TERMS.values():
+            for term in language_terms:
+                match = re.search(re.escape(term), message, re.IGNORECASE)
+                if match:
+                    matches.append((match.start(), match.start(), "account_type"))
+                    account_marker_present = True
+                    break
+            if account_marker_present:
+                break
+
+    matches.sort()
+    extracted: list[ExtractedField] = []
+    seen: set[str] = set()
+    for index, (start, value_start, field_id) in enumerate(matches):
+        if field_id in seen:
+            continue
+        next_start = next(
+            (candidate[0] for candidate in matches[index + 1 :] if candidate[0] > value_start),
+            len(message),
+        )
+        raw_value = _clean_labeled_value(message[value_start:next_start], language)
+        evidence = message[start:next_start].strip(" \t\r\n,;.!?।")
+        if not raw_value or len(raw_value) > 240:
+            continue
+
+        value, needs_clarification = _field_value(field_id, raw_value)
+        explicit_correction = any(
+            term in message.casefold()
+            for term in _CORRECTION_TERMS.get(language, _CORRECTION_TERMS["en"])
+        )
+        status = (
+            "updated"
+            if field_id in application_data and explicit_correction
+            else "needs_confirmation"
+            if needs_clarification
+            else "new"
+        )
+        extracted.append(
+            ExtractedField(
+                field_name=field_id,
+                value=value,
+                confidence=0.4 if needs_clarification else 0.96,
+                evidence=evidence,
+                status=status,
+                needs_clarification=needs_clarification,
+            )
+        )
+        seen.add(field_id)
+    return extracted
+
+
 def _extract_value(field_id: str, message: str, language: str) -> tuple[str | None, str]:
     normalized = _normalize_digits(message).strip()
     if field_id == "full_name":
@@ -196,7 +400,11 @@ class DemoConversationProvider:
             ),
             None,
         )
-        extracted_fields: list[ExtractedField] = []
+        extracted_fields = _extract_labeled_fields(
+            message,
+            locale,
+            application_data,
+        )
         confirmed_fields: list[str] = []
         is_correction = any(
             term in message.casefold()
@@ -206,8 +414,9 @@ class DemoConversationProvider:
             term in message.casefold()
             for term in _YES_TERMS[locale]
         )
+        remaining = list(ordered_missing)
 
-        if confirmation_target:
+        if confirmation_target and not extracted_fields:
             if is_affirmative and not is_correction:
                 confirmed_fields.append(confirmation_target)
                 next_field = target
@@ -263,7 +472,7 @@ class DemoConversationProvider:
                 next_question_field=confirmation_target,
             )
 
-        if target:
+        if target and not extracted_fields:
             value, evidence = _extract_value(target, message, locale)
             if (
                 value is None
@@ -284,13 +493,17 @@ class DemoConversationProvider:
                     )
                 )
                 remaining = [field for field in ordered_missing if field != target]
-            else:
-                remaining = ordered_missing
-        else:
-            remaining = []
 
         next_field = remaining[0] if remaining else None
-        if extracted_fields:
+        clarification_field = next(
+            (field for field in extracted_fields if field.needs_clarification),
+            None,
+        )
+        if clarification_field:
+            response = _QUESTIONS[locale][clarification_field.field_name]
+            next_question = response
+            next_question_field = clarification_field.field_name
+        elif extracted_fields:
             field = extracted_fields[0]
             value_for_readback = (
                 "your mobile number"

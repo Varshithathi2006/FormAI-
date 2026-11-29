@@ -1,3 +1,4 @@
+import logging
 import re
 from datetime import date
 from typing import Any
@@ -14,7 +15,7 @@ from app.models.extraction import ConversationExtraction
 from app.models.message import ConversationMessage
 from app.models.session import ApplicationSession
 from app.providers.llm.base import LanguageModelProvider
-from app.schemas.application import ApplicationData, ApplicationResponse
+from app.schemas.application import ApplicationData, ApplicationResponse, FieldStatus
 from app.schemas.conversation import (
     ConversationResult,
     ExtractedField,
@@ -39,6 +40,7 @@ from app.services.conversation_state import (
 from app.services.privacy_service import redact_sensitive_content
 from app.services.validation_service import MOBILE_NUMBER_PATTERN
 
+logger = logging.getLogger(__name__)
 _CORRECTION_INTENT = re.compile(
     r"\b(actually|correction|correct that|change (?:my|the)|wrong|instead|remove|forget|"
     r"not\s+\w+\s*,?\s+(?:it is|it's|but)|update (?:my|the)|"
@@ -280,6 +282,7 @@ async def process_message(
     session: ApplicationSession,
     request: MessageCreate,
     provider: LanguageModelProvider,
+    request_id: str | None = None,
 ) -> ConversationResult:
     _assert_conversation_allowed(session)
     draft = get_draft_or_404(db, session)
@@ -294,6 +297,10 @@ async def process_message(
     safe_application_data, withheld_fields = _safe_application_context(
         draft.application_data or {}
     )
+    logger.info(
+        "conversation_processing_stage request_id=%s stage=provider",
+        request_id or "unknown",
+    )
     provider_result = await provider.process_message(
         message=safe_message,
         language=session.selected_language,
@@ -303,6 +310,12 @@ async def process_message(
         ),
         needs_confirmation=existing_needs_confirmation,
         conversation_history=history,
+    )
+    logger.info(
+        "conversation_processing_stage request_id=%s stage=extraction outcome=%s extracted_field_count=%d",
+        request_id or "unknown",
+        "fields_found" if provider_result.extracted_fields else "no_fields_found",
+        len(provider_result.extracted_fields),
     )
     if not provider_result.language_supported:
         raise HTTPException(
@@ -599,6 +612,13 @@ async def process_message(
         and (draft.application_data or {}).get(field_id) not in (None, "")
     }
     confirmation_fields.update(required_unconfirmed)
+    logger.info(
+        "conversation_processing_stage request_id=%s stage=validation validation_status=%s missing_field_count=%d rejected_field_count=%d",
+        request_id or "unknown",
+        application.validation_status,
+        len(application.missing_fields),
+        len(rejected_errors),
+    )
     if provider_result.intent == "form":
         transition_session(
             session,
@@ -608,9 +628,26 @@ async def process_message(
     db.refresh(draft)
     application = make_application_response(draft)
     db.commit()
+    logger.info(
+        "conversation_processing_stage request_id=%s stage=persistence status=committed populated_field_count=%d validation_status=%s",
+        request_id or "unknown",
+        sum(
+            value not in (None, "")
+            for value in (draft.application_data or {}).values()
+        ),
+        application.validation_status,
+    )
 
     validation_errors = dict(application.validation_errors)
     validation_errors.update(rejected_errors)
+    if rejected_errors:
+        application.validation_errors = validation_errors
+        application.validation_status = "invalid"
+        for field_id, errors in rejected_errors.items():
+            application.field_status[field_id] = FieldStatus(
+                status="invalid",
+                errors=errors,
+            )
     missing_fields = list(application.missing_fields)
     pending_fields = sorted(
         confirmation_fields,
