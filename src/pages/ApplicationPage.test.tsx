@@ -319,6 +319,16 @@ describe('ApplicationPage', () => {
     ).toHaveValue('engineering')
   })
 
+  it('highlights the exact required words the user can speak or type', async () => {
+    currentDraft = makeDraft({ full_name: null, occupation: null }, [])
+    renderApplication()
+
+    expect(await screen.findByText('Speak or type the details shown below')).toBeInTheDocument()
+    expect(screen.getByText(/Still needed:/)).toBeInTheDocument()
+    expect(screen.getByText(/My full name is \[your name\]/)).toBeInTheDocument()
+    expect(screen.getByText(/My occupation is \[occupation\]/)).toBeInTheDocument()
+  })
+
   it('uses the selected language locale when starting speech recognition', async () => {
     renderApplication()
     await screen.findByLabelText('Your message')

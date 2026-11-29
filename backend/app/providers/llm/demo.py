@@ -47,7 +47,8 @@ _FIELD_MARKERS = {
             re.I,
         ),
         "city": re.compile(
-            r"(?:my\s+)?(?:city|town|village)\s*(?:is|:)?\s*|\bi\s+live\s+in\s+",
+            r"(?:my\s+)?(?:city\s+or\s+town|city|town|village)\s*(?:is|:)?\s*"
+            r"|\bi\s+live\s+in\s+",
             re.I,
         ),
         "state": re.compile(r"(?:my\s+)?state\s*(?:is|:)?\s*", re.I),
@@ -299,6 +300,12 @@ def _extract_labeled_fields(
             len(message),
         )
         raw_value = _clean_labeled_value(message[value_start:next_start], language)
+        if field_id == "occupation":
+            raw_value = re.split(
+                r"\b(?:i\s+(?:want|would\s+like)|i'd\s+like|i’d\s+like)\b.*$",
+                raw_value,
+                flags=re.IGNORECASE,
+            )[0].strip(" \t\r\n,;.!?।")
         evidence = message[start:next_start].strip(" \t\r\n,;.!?।")
         if not raw_value or len(raw_value) > 240:
             continue

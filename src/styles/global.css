@@ -1655,6 +1655,51 @@ h1 {
   line-height: 1.55;
 }
 
+.required-speech-guide {
+  margin: 14px 0;
+  padding: 14px;
+  border: 2px solid #b5d5d2;
+  border-radius: 10px;
+  background: #f2f8f7;
+  color: var(--color-navy-950);
+}
+
+.required-speech-guide h3 {
+  margin: 0 0 6px;
+  font-size: 0.95rem;
+}
+
+.required-speech-guide p,
+.required-speech-guide li {
+  font-size: 0.78rem;
+  line-height: 1.55;
+}
+
+.required-speech-guide ul {
+  display: grid;
+  gap: 7px;
+  margin: 10px 0 0;
+  padding-left: 20px;
+}
+
+.required-speech-guide li::marker,
+.required-speech-guide strong {
+  color: #176b66;
+}
+
+.required-speech-guide__remaining {
+  margin: 8px 0;
+  padding: 8px 10px;
+  border-radius: 7px;
+  background: #fff;
+}
+
+.required-speech-guide__complete {
+  margin: 8px 0 0;
+  color: #24705a;
+  font-weight: 750;
+}
+
 .conversation-history {
   display: flex;
   min-height: 170px;

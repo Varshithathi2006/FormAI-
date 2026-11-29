@@ -114,6 +114,25 @@ def test_demo_provider_extracts_multiple_labeled_fields_from_one_message() -> No
     }
 
 
+def test_demo_provider_extracts_city_and_occupation_cleanly_before_savings_clause() -> None:
+    result = _process(
+        "My full name is Demo User. My date of birth is 2000-01-02. "
+        "My mobile number is 9360445442. My address is 44 Test Street. "
+        "My city or town is Chennai. My state is Tamil Nadu. "
+        "My occupation is engineering. I want a savings account."
+    )
+
+    fields = {field.field_name: field.value for field in result.extracted_fields}
+    assert fields["full_name"] == "Demo User"
+    assert fields["date_of_birth"] == "2000-01-02"
+    assert fields["mobile_number"] == "9360445442"
+    assert fields["address"] == "44 Test Street"
+    assert fields["city"] == "Chennai"
+    assert fields["state"] == "Tamil Nadu"
+    assert fields["occupation"] == "engineering"
+    assert fields["account_type"] == "savings"
+
+
 def test_demo_provider_keeps_valid_partial_fields_when_date_is_unclear() -> None:
     result = _process(
         "My full name is Demo User, date of birth is 11 [unclear] 2006, "

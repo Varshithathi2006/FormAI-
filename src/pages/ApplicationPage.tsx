@@ -17,7 +17,7 @@ import {
 } from '../services/api/applicationService'
 import { fetchMessages, sendMessage } from '../services/api/conversationService'
 import { languages } from '../constants/languages'
-import { fieldDescription, fieldLabel, text } from '../constants/copy'
+import { fieldDescription, fieldLabel, fieldSpeechPrompt, text } from '../constants/copy'
 import type { SpeechRecognitionState } from '../services/speech/types'
 import { speakText } from '../services/speech/browserSpeechService'
 
@@ -262,6 +262,13 @@ export default function ApplicationPage() {
     }
     return text(language, 'missing')
   }
+
+  const remainingFieldIds = Array.from(new Set([
+    ...(application?.missing_fields ?? []),
+    ...Object.entries(application?.field_status ?? {})
+      .filter(([, status]) => status.status === 'invalid')
+      .map(([fieldId]) => fieldId),
+  ])).filter((fieldId) => schema.some((field) => field.id === fieldId))
 
   const startSpeech = () => {
     const selectedLanguage = languages.find((option) => option.code === language)
@@ -533,6 +540,30 @@ export default function ApplicationPage() {
               {languages.find((option) => option.code === language)?.nativeName ?? 'English'}
             </strong>. {text(language, 'conversationNotice')}
           </p>
+          <aside className="required-speech-guide" aria-label={text(language, 'speakRequiredTitle')}>
+            <h3>{text(language, 'speakRequiredTitle')}</h3>
+            {remainingFieldIds.length > 0 ? (
+              <>
+                <p>{text(language, 'speakRequiredIntro')}</p>
+                <p className="required-speech-guide__remaining">
+                  <strong>{text(language, 'speakRequiredRemaining')}:</strong>{' '}
+                  {remainingFieldIds.map((fieldId) => fieldLabel(language, fieldId)).join(', ')}
+                </p>
+                <ul>
+                  {remainingFieldIds.map((fieldId) => (
+                    <li key={fieldId}>
+                      <strong>{fieldLabel(language, fieldId)}:</strong>{' '}
+                      <span>{fieldSpeechPrompt(language, fieldId)}</span>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            ) : (
+              <p className="required-speech-guide__complete">
+                {text(language, 'speakRequiredComplete')}
+              </p>
+            )}
+          </aside>
           {historyError && (
             <div className="workflow-error workflow-error--compact" role="status">
               <p>{historyError}</p>
