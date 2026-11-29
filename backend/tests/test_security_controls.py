@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 from starlette.requests import Request
 
 from app.core.config import Settings
-from app.core.middleware import RequestBodyLimitMiddleware
+from app.core.middleware import GatewaySecretMiddleware, RequestBodyLimitMiddleware
 from app.models.session_credential import SessionCredential
 from app.main import create_app
 from app.schemas.conversation import ProviderConversationResult
@@ -146,6 +146,63 @@ def test_forwarded_ip_is_used_only_for_configured_trusted_proxy(
 
     assert client_ip_for_request(untrusted, config) == "198.51.100.5"
     assert client_ip_for_request(trusted, config) == "203.0.113.9"
+
+
+def test_gateway_client_ip_is_trusted_only_after_gateway_authentication(
+    tmp_path: Path,
+) -> None:
+    config = create_config(tmp_path / "gateway-client-ip.sqlite")
+    scope = {
+        "type": "http",
+        "method": "GET",
+        "path": "/",
+        "headers": [(b"x-formai-client-ip", b"203.0.113.9")],
+        "client": ("198.51.100.5", 443),
+        "state": {"formai_gateway_authenticated": True},
+    }
+
+    assert client_ip_for_request(Request(scope), config) == "203.0.113.9"
+
+    scope["state"] = {}
+    assert client_ip_for_request(Request(scope), config) == "198.51.100.5"
+
+
+def test_gateway_middleware_authenticates_before_using_forwarded_client_ip(
+    tmp_path: Path,
+) -> None:
+    config = create_config(tmp_path / "authenticated-gateway-ip.sqlite")
+    forwarded_ips: list[str] = []
+    gateway_secret = "server-only-secret-with-at-least-32-characters"
+
+    async def next_app(scope, receive, send) -> None:
+        del receive, send
+        forwarded_ips.append(client_ip_for_request(Request(scope), config))
+
+    async def receive():
+        return {"type": "http.request", "body": b"", "more_body": False}
+
+    async def send(message) -> None:
+        del message
+
+    scope = {
+        "type": "http",
+        "method": "GET",
+        "path": "/api/test-client-ip",
+        "headers": [
+            (b"x-formai-gateway-secret", gateway_secret.encode()),
+            (b"x-formai-client-ip", b"203.0.113.9"),
+        ],
+        "client": ("198.51.100.5", 443),
+    }
+
+    middleware = GatewaySecretMiddleware(
+        next_app,
+        environment="production",
+        expected_secret=gateway_secret,
+    )
+    asyncio.run(middleware(scope, receive, send))
+
+    assert forwarded_ips == ["203.0.113.9"]
 
 
 def test_request_body_limit_accepts_normal_json_and_rejects_oversized_body(

@@ -12,11 +12,11 @@ correct the information before approving a local draft.
 > banking information.
 >
 > **Public deployment notice:** FormAI remains a hackathon prototype and is
-> **not yet deployed or verified for public use**. A Cloudflare Pages gateway
-> and Render/Neon PostgreSQL deployment configuration are prepared locally, but
-> provider resources, edge secrets/rules, backups, retention operations, and
-> provider cost controls are not yet configured or verified. Do not expose the
-> backend directly or use real customer data.
+> **not a production banking service**. A public demo is hosted at
+> `https://formai-3n8.pages.dev` with a same-origin Cloudflare Pages gateway,
+> FastAPI on Render, and PostgreSQL on Neon. The backend health check and
+> gateway health route are verified; Groq remains disabled. Use only synthetic
+> information, and do not enter real customer, identity, or banking data.
 
 ## The problem
 

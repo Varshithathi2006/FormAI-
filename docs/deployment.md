@@ -1,9 +1,11 @@
-# FormAI deployment preparation
+# FormAI deployment
 
-This document describes the backend deployment configuration and remaining
-deployment requirements. A Render Blueprint is prepared in `render.yaml`;
-PostgreSQL is intended to be hosted on Neon's permanent free tier. No provider
-resources have been created and no deployment has been performed.
+FormAI is deployed as a public hackathon demo: Cloudflare Pages hosts the
+frontend and same-origin API gateway, Render hosts FastAPI, and Neon provides
+PostgreSQL. The Pages site is `https://formai-3n8.pages.dev`; the backend is
+`https://formai-api.onrender.com`. The live database-backed `/healthz` and
+gateway API health checks have returned healthy responses. Groq remains
+disabled until its server-side key and production safeguards are configured.
 
 ## Readiness boundary
 
@@ -14,18 +16,18 @@ credential. There is no named-user login, identity verification, automated
 session cleanup, or account-level authorization. Keep demonstrations limited
 to synthetic data; this is not a production banking service.
 
-**The backend is not ready for unrestricted public deployment.** The controls
-below are backend protections, not a substitute for the planned Cloudflare
-gateway, edge configuration, database migrations, monitoring, and verified
-restore/retention operations. The public API must not be reachable directly
-from the internet.
+**FormAI is not a production banking service.** The backend hostname is
+publicly routable, but its API requires the gateway secret and direct
+unauthenticated API requests are rejected. The controls below do not replace
+database migrations, monitoring, or verified restore/retention operations.
+Use synthetic information only; do not enter real customer, identity, or
+banking data.
 
 ## Selected public-demo architecture
 
-The selected target is Cloudflare Pages for the static frontend and same-origin
+The deployed demo uses Cloudflare Pages for the static frontend and same-origin
 Pages Function gateway, Render for FastAPI, Neon for PostgreSQL, and Groq
-called only by the backend. The Render Blueprint is prepared, but none of these
-services has been configured:
+called only by the backend when explicitly enabled:
 
 ```text
 Public browser
@@ -59,6 +61,10 @@ Backend controls implemented in this phase:
   provider requests also consume a reservation to fail closed.
 - `FORM_AI_LLM_ENABLED=false` disables provider calls. Set it in the backend
   environment and restart/reload the service to apply the emergency stop.
+- The Pages Function replaces the client-supplied `X-FormAI-Client-IP` header
+  with Cloudflare's `CF-Connecting-IP`. The backend uses that value only after
+  the gateway-secret middleware has authenticated the request; otherwise it
+  falls back to the socket peer or explicitly configured trusted proxy.
 
 Counters store hashed IP/session rate-limit identifiers and aggregate counts,
 not prompts or application fields. The global counter is a call-count budget:
@@ -71,18 +77,18 @@ development only. Production settings reject SQLite. The backend supports
 PostgreSQL using psycopg 3; Render's `postgres://` and standard
 `postgresql://` connection strings are normalized to SQLAlchemy's psycopg
 driver URL. The upsert-based counters use PostgreSQL's native atomic upserts.
-PostgreSQL connectivity and DDL are covered by offline compatibility tests,
-but no live Neon connection has been tested.
+The live database-backed `/healthz` endpoint checks Neon connectivity.
 
 The same-origin Cloudflare Pages Function is implemented at
 `functions/api/[[path]].js`. It validates an HTTPS backend origin, fails closed
 if gateway configuration is missing, removes any client-supplied
-`X-FormAI-Gateway-Secret` and client-forwarded IP headers, then injects its
-server-side gateway secret. It preserves session cookies and CSRF headers,
+`X-FormAI-Gateway-Secret` and forwarded-IP headers, then injects its
+server-side gateway secret and a server-derived client IP. It preserves
+session cookies and CSRF headers,
 enforces a 64 KiB request-body cap, avoids caching API responses, and returns
 generic errors if the backend cannot be reached. The function and static
 security headers have automated tests, but are not yet deployed or verified
-against a live Render origin.
+against the live Render origin.
 
 Set `FORM_AI_BACKEND_URL` to the Render service's HTTPS origin and
 `FORM_AI_GATEWAY_SECRET` to the generated secret in Cloudflare Pages
@@ -126,18 +132,20 @@ security headers. Build from the repository root with `npm ci` and
 `npm run build`; the output directory is `dist`. Do not select a Python/Vercel
 preset or set the Pages root directory to `backend`.
 
-After authenticating Wrangler and creating/selecting the Pages project:
+The deployed Pages project is named `formai`. Its non-secret
+`FORM_AI_BACKEND_URL` binding is in `wrangler.toml`; the gateway credential is
+stored as a production Pages secret, never in Wrangler vars or browser code.
+To redeploy after a code change:
 
-1. Configure the production Pages variable `FORM_AI_BACKEND_URL` as the
-   Render HTTPS origin (without `/api` or a path).
-2. Add `FORM_AI_GATEWAY_SECRET` as a Pages secret using Wrangler's secret
-   command or the dashboard. Use the same backend-generated secret; do not
-   print or commit it.
-3. Deploy from the repository root with
-   `npx wrangler pages deploy dist --project-name formai`.
+1. Keep `FORM_AI_BACKEND_URL` set to the Render HTTPS origin (without `/api`
+   or a path).
+2. Keep `FORM_AI_GATEWAY_SECRET` synchronized with the backend-generated
+   Render secret; never print or commit it.
+3. Build and deploy from the repository root with
+   `npm run build` and `npx wrangler pages deploy dist --project-name formai`.
 4. Verify static security headers, API gateway forwarding, session cookies,
-   and that direct requests to the Render origin without the secret are
-   rejected.
+   rate limits, and that direct requests to the Render origin without the
+   secret are rejected.
 
 Cloudflare Pages static assets are free; Pages Function requests count toward
 the Workers plan. Cloudflare documents a free-plan allowance of 100,000

@@ -35,6 +35,13 @@ def _counter_key(scope: str, subject: str) -> str:
 
 def client_ip_for_request(request: Request, config: Settings) -> str:
     peer_ip = request.client.host if request.client else "unknown"
+    if request.scope.get("state", {}).get("formai_gateway_authenticated"):
+        gateway_client_ip = request.headers.get("x-formai-client-ip", "").strip()
+        try:
+            return str(ipaddress.ip_address(gateway_client_ip))
+        except ValueError:
+            pass
+
     try:
         peer = ipaddress.ip_address(peer_ip)
     except ValueError:

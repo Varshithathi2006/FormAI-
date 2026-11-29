@@ -67,6 +67,7 @@ class GatewaySecretMiddleware:
                 "This request could not be verified.",
             )
             return
+        scope.setdefault("state", {})["formai_gateway_authenticated"] = True
         await self.app(scope, receive, send)
 
 

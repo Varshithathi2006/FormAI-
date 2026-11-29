@@ -34,6 +34,8 @@ describe('Pages API gateway', () => {
             cookie: 'formai_csrf=test-cookie',
             'x-csrf-token': 'test-token',
             'x-formai-gateway-secret': 'client-controlled-value',
+            'x-formai-client-ip': '198.51.100.55',
+            'cf-connecting-ip': '203.0.113.99',
             'x-forwarded-for': '203.0.113.99',
           },
           body: '{"selected_language":"en"}',
@@ -51,7 +53,9 @@ describe('Pages API gateway', () => {
     expect(forwardedHeaders.get('x-formai-gateway-secret')).toBe(gatewaySecret)
     expect(forwardedHeaders.get('cookie')).toBe('formai_csrf=test-cookie')
     expect(forwardedHeaders.get('x-csrf-token')).toBe('test-token')
+    expect(forwardedHeaders.get('x-formai-client-ip')).toBe('203.0.113.99')
     expect(forwardedHeaders.has('x-forwarded-for')).toBe(false)
+    expect(forwardedHeaders.has('cf-connecting-ip')).toBe(false)
     expect(forwardedHeaders.has('content-length')).toBe(false)
     expect(await new Response(forwardedInit.body).text()).toBe('{"selected_language":"en"}')
     expect(response.headers.get('cache-control')).toBe('no-store')

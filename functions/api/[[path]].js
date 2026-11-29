@@ -1,4 +1,5 @@
 const GATEWAY_HEADER = 'x-formai-gateway-secret'
+const CLIENT_IP_HEADER = 'x-formai-client-ip'
 
 function configurationError() {
   return Response.json(
@@ -129,12 +130,17 @@ export async function onRequest({ request, env }) {
 
   const headers = new Headers(request.headers)
   headers.delete(GATEWAY_HEADER)
+  headers.delete(CLIENT_IP_HEADER)
   headers.delete('host')
   headers.delete('content-length')
   headers.delete('x-forwarded-for')
   headers.delete('x-real-ip')
   headers.delete('cf-connecting-ip')
   headers.delete('forwarded')
+  const cloudflareClientIp = request.headers.get('cf-connecting-ip')
+  if (cloudflareClientIp) {
+    headers.set(CLIENT_IP_HEADER, cloudflareClientIp)
+  }
   headers.set(GATEWAY_HEADER, gatewaySecret)
 
   const upstreamUrl = new URL(
