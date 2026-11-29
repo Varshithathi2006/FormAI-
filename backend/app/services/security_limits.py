@@ -123,8 +123,8 @@ def reserve_window_counter(
         },
         where=or_(expired, RateLimitCounter.count < limit),
     )
-    result = db.execute(statement)
-    allowed = result.rowcount == 1
+    result = db.execute(statement.returning(RateLimitCounter.bucket_key))
+    allowed = result.scalar_one_or_none() is not None
     if allowed:
         db.commit()
         return True, 0
