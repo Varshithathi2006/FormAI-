@@ -140,6 +140,50 @@ describe('requestJson', () => {
     )
   })
 
+  it('reports a CSRF bootstrap server failure as a service outage', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        new Response('Bad Gateway', {
+          status: 502,
+          headers: { 'Content-Type': 'text/plain' },
+        }),
+      ),
+    )
+
+    await expect(
+      requestJson('/sessions', {
+        method: 'POST',
+        body: JSON.stringify({ selected_language: 'en' }),
+      }),
+    ).rejects.toMatchObject({
+      name: 'ApiError',
+      status: 502,
+      code: 'csrf_service_unavailable',
+      message:
+        'The FormAI service is temporarily unavailable. Please try again in a moment.',
+    })
+  })
+
+  it('keeps CSRF verification messaging for a successful response without a token', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        new Response(JSON.stringify({ status: 'ok' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      ),
+    )
+
+    await expect(requestJson('/sessions')).rejects.toMatchObject({
+      name: 'ApiError',
+      status: 200,
+      code: 'csrf_token_unavailable',
+      message: 'Could not verify this browser session. Reload the page and try again.',
+    })
+  })
+
   it('explains backend connection failures', async () => {
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('offline')))
 

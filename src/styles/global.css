@@ -610,6 +610,53 @@ h1 {
   font-size: 0.78rem;
 }
 
+.new-application-confirmation {
+  max-width: 620px;
+  margin-top: 20px;
+  padding: 20px;
+  border: 1px solid #d8c8a9;
+  border-radius: 12px;
+  background: #fffaf0;
+}
+
+.new-application-confirmation h2 {
+  margin: 0;
+  color: var(--color-navy-900);
+  font-size: 1.15rem;
+}
+
+.new-application-confirmation > p {
+  margin: 10px 0 0;
+  color: var(--color-stone-700);
+  line-height: 1.6;
+}
+
+.new-application-confirmation .welcome-actions {
+  margin-top: 14px;
+}
+
+.new-application-confirmation .welcome-primary-action {
+  min-height: 48px;
+  border-color: #9c3d2c;
+  background: #9c3d2c;
+  box-shadow: none;
+}
+
+.new-application-confirmation .welcome-primary-action:hover:not(:disabled) {
+  background: #7e3024;
+}
+
+.new-application-confirmation .welcome-primary-action:disabled,
+.new-application-confirmation .welcome-secondary-action:disabled {
+  cursor: wait;
+  opacity: 0.65;
+}
+
+.new-application-confirmation__error {
+  color: #8f291e !important;
+  font-weight: 700;
+}
+
 .welcome-hero__visual {
   position: relative;
   isolation: isolate;

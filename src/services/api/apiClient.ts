@@ -44,10 +44,15 @@ async function getCsrfToken(): Promise<string> {
             ? body.csrf_token
             : null
         if (!response.ok || !token) {
+          const serviceUnavailable = response.status >= 500
           throw new ApiError(
-            'Could not verify this browser session. Reload the page and try again.',
+            serviceUnavailable
+              ? 'The FormAI service is temporarily unavailable. Please try again in a moment.'
+              : 'Could not verify this browser session. Reload the page and try again.',
             response.status,
-            'csrf_token_unavailable',
+            serviceUnavailable
+              ? 'csrf_service_unavailable'
+              : 'csrf_token_unavailable',
           )
         }
         csrfToken = token
